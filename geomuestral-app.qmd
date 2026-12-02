@@ -1,16 +1,16 @@
 ---
 title: "GeoMuestral"
-format: 
+format:
   dashboard:
     theme: flatly
     orientation: columns
+    css: styles.css
     nav-buttons:
       - icon: github
         href: https://github.com/Valeria-Aguirre/geomuestral-app
 server: shiny
 ---
 
-## Cargar librerías
 ```{r}
 #| context: setup
 library(shiny)
@@ -20,132 +20,43 @@ library(bslib)
 ```
 
 
-# Acerca de
 
-**Qué es GeoMuestral**
-Descripción general de la plataforma, su objetivo y el rol de los datos censales como insumo.
+# Diseño Muestral 
 
-**Flujo de trabajo**
-Paso a paso desde la definición del universo hasta el cálculo, visualización y descarga.
-
-
-# Diseño Muestral
-
-## Column {.tabset}
+## Column {.tabset} ---------------------------------------------------------------------
 
 ### Mapa interactivo
+
 Mapa monocromático con las unidades muestrales seleccionadas.
 
 ### Síntesis y tabla
+
 Resumen narrativo de la distribución, tabla por estrato y gráfico de asignación.
 
 ### Descarga Excel
+
 Resumen del marco muestral listo para exportar a `.xlsx`.
 
 
-# Metodología
 
-**Cálculo muestral**
+# Metodología 
+
+## Cálculo muestral
 
 Fórmulas y criterios de asignación (proporcional, igualitaria, etc.).
 
-**Insumos censales**
+## Insumos censales
 
 Fuente de datos georreferenciados, unidades territoriales y reglas de procesamiento.
 
 
 
+# Acerca de
 
+## Qué es GeoMuestral
 
+Plataforma interactiva para el diseño, cálculo y visualización espacial de muestras poblacionales a partir de información censal.
 
+## Flujo de trabajo
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+Paso a paso desde la definición del universo hasta el cálculo, visualización y descarga.
