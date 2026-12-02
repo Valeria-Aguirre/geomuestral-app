@@ -177,3 +177,80 @@ h1, h2, h3, h4 {
     min-height: 350px;
   }
 }
+
+
+/* Panel de configuración */
+
+.form-group {
+  margin-bottom: 16px;
+}
+
+.form-control,
+.form-select {
+  min-height: 38px;
+}
+
+/* Secciones numeradas */
+
+.card-header {
+  font-size: 1rem;
+}
+
+/* Botones de acciones */
+
+#calcular,
+#restablecer {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 10px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+/* Panel central */
+
+.mapa-placeholder {
+  min-height: 540px;
+  height: 100%;
+  padding: 20px;
+}
+
+/* Panel derecho */
+
+.resumen-placeholder {
+  min-height: 125px;
+}
+
+.grafico-placeholder {
+  min-height: 190px;
+}
+
+.tabla-placeholder {
+  min-height: 120px;
+}
+
+
+
+
+
+
+/* =====================================================
+   PANEL LATERAL - CONFIGURACIÓN MUESTRAL
+   ===================================================== */
+
+/* Tarjetas de la primera columna (filtros) */
+.dashboard-column:first-child .card {
+  background-color: #F1F5F7 !important;
+  border: 1px solid #D5E0E6 !important;
+  box-shadow: 0 2px 5px rgba(32, 58, 88, 0.05);
+}
+
+/* Encabezados */
+.dashboard-column:first-child .card-header {
+  background-color: #F1F5F7 !important;
+}
+
+/* Contenido */
+.dashboard-column:first-child .card-body {
+  background-color: #F1F5F7 !important;
+}

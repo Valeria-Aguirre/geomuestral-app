@@ -1,3 +1,4 @@
+
 ---
 title: "GeoMuestral"
 format:
@@ -13,6 +14,7 @@ server: shiny
 
 ```{r}
 #| context: setup
+
 library(shiny)
 library(leaflet)
 library(dplyr)
@@ -21,42 +23,287 @@ library(bslib)
 
 
 
-# Diseño Muestral 
-
-## Column {.tabset} ---------------------------------------------------------------------
-
-### Mapa interactivo
-
-Mapa monocromático con las unidades muestrales seleccionadas.
-
-### Síntesis y tabla
-
-Resumen narrativo de la distribución, tabla por estrato y gráfico de asignación.
-
-### Descarga Excel
-
-Resumen del marco muestral listo para exportar a `.xlsx`.
 
 
+# Diseño Muestral
 
-# Metodología 
+## Configuración del Diseño {width=25%}
 
-## Cálculo muestral
+### 1. Universo de estudio
 
-Fórmulas y criterios de asignación (proporcional, igualitaria, etc.).
+```{r}
+selectInput(
+  "jurisdiccion",
+  "Jurisdicción:",
+  choices = c(
+    "Seleccionar jurisdicción" = "",
+    "CABA",
+    "Buenos Aires",
+    "Catamarca",
+    "Chaco",
+    "Córdoba",
+    "Corrientes",
+    "Entre Ríos",
+    "Formosa",
+    "Jujuy",
+    "La Pampa",
+    "La Rioja",
+    "Mendoza",
+    "Misiones",
+    "Neuquén",
+    "Río Negro",
+    "Salta",
+    "San Juan",
+    "San Luis",
+    "Santa Cruz",
+    "Santa Fe",
+    "Santiago del Estero",
+    "Tierra del Fuego",
+    "Tucumán"
+  ),
+  width = "100%"
+)
 
-## Insumos censales
+selectInput(
+  "unidad",
+  "Unidad territorial:",
+  choices = c(
+    "Todas las unidades",
+    "Departamento",
+    "Partido",
+    "Comuna",
+    "Localidad",
+    "Radio censal"
+  ),
+  width = "100%"
+)
+```
 
-Fuente de datos georreferenciados, unidades territoriales y reglas de procesamiento.
+### 2. Parámetros de la muestra
+
+```{r}
+sliderInput(
+  "tam_muestra",
+  "Tamaño de la muestra (n):",
+  min = 50,
+  max = 5000,
+  value = 840,
+  step = 10,
+  width = "100%"
+)
+
+selectInput(
+  "criterio",
+  "Criterio de distribución:",
+  choices = c(
+    "Proporcional a viviendas",
+    "Asignación igualitaria",
+    "Asignación personalizada"
+  ),
+  width = "100%"
+)
+```
+
+### 3. Estratificación
+
+```{r}
+checkboxInput(
+  "nivel_socio",
+  "Nivel socioeconómico",
+  value = FALSE
+)
+
+checkboxInput(
+  "densidad",
+  "Densidad poblacional",
+  value = FALSE
+)
+
+checkboxInput(
+  "sexo",
+  "Sexo",
+  value = FALSE
+)
+
+checkboxInput(
+  "edad",
+  "Edad",
+  value = FALSE
+)
+```
+
+### Acciones
+
+```{r}
+actionButton(
+  "calcular",
+  "CALCULAR MUESTRA",
+  class = "btn-primary btn-block"
+)
+
+actionButton(
+  "restablecer",
+  "RESTABLECER FILTROS",
+  class = "btn-outline-secondary btn-block"
+)
+```
+
+## Distribución espacial {width=50%}
+
+### Indicadores generales {height=115}
+
+```{r}
+tags$div(
+  class = "indicadores",
+  style = "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;",
+
+  tags$div(
+    class = "indicador",
+    tags$span("Unidades territoriales"),
+    tags$h3("—")
+  ),
+
+  tags$div(
+    class = "indicador",
+    tags$span("Total de viviendas"),
+    tags$h3("—")
+  ),
+
+  tags$div(
+    class = "indicador",
+    tags$span("Tamaño de muestra"),
+    tags$h3("—")
+  )
+)
+```
+
+### Mapa de distribución muestral {height=680}
+
+```{r}
+tags$div(
+  class = "mapa-placeholder",
+  style = "min-height: 680px; height: 100%;",
+
+  icon("map", class = "fa-3x"),
+
+  tags$h4("Mapa de distribución muestral"),
+
+  tags$p(
+    "Visualización espacial de las unidades territoriales seleccionadas"
+  )
+)
+```
+
+## Resultados de la distribución {width=25%}
+
+### Síntesis de resultados
+
+```{r}
+tags$div(
+  class = "resumen-placeholder",
+
+  tags$span("Tamaño total de la muestra"),
+
+  tags$h3("—"),
+
+  tags$p("Resumen de la asignación territorial")
+)
+```
+
+### Gráfico de asignación
+
+```{r}
+tags$div(
+  class = "grafico-placeholder",
+
+  icon("bar-chart", class = "fa-2x"),
+
+  tags$p("Distribución de casos por estrato")
+)
+```
+
+### Detalle territorial
+
+```{r}
+tags$div(
+  class = "tabla-placeholder",
+
+  icon("table", class = "fa-2x"),
+
+  tags$p("Distribución de viviendas y casos por unidad territorial")
+)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# Metodología
+
+**Cálculo muestral**
+
+La plataforma contempla distintos criterios de cálculo y asignación de muestras:
+
+- Asignación proporcional.
+- Asignación igualitaria.
+- Asignación personalizada.
+
+Se documentarán las fórmulas, los parámetros y los supuestos utilizados en cada procedimiento.
+
+* **Insumos censales**
+
+Descripción de las fuentes de información censal, las unidades territoriales georreferenciadas y las variables utilizadas para la construcción del marco muestral.
+
+* **Estratificación**
+
+Descripción de los criterios de estratificación y de las variables territoriales y sociodemográficas consideradas.
+
+
+
+# Exportación
+
+* **Descargar resultados**
+
+Espacio destinado a la exportación de los resultados del diseño muestral.
+
+
+* **Archivos disponibles**
+
+- Resumen de la distribución muestral.
+- Tabla de asignación por unidad territorial.
+- Marco muestral seleccionado.
+- Base de datos con las unidades territoriales y sus atributos.
 
 
 
 # Acerca de
 
-## Qué es GeoMuestral
+**Qué es GeoMuestral**
 
-Plataforma interactiva para el diseño, cálculo y visualización espacial de muestras poblacionales a partir de información censal.
+GeoMuestral es una plataforma interactiva para el diseño, cálculo y visualización espacial de muestras poblacionales a partir de información censal.
 
-## Flujo de trabajo
+Su objetivo es facilitar la definición de universos de estudio, la configuración de parámetros muestrales y la distribución territorial de las unidades seleccionadas.
 
-Paso a paso desde la definición del universo hasta el cálculo, visualización y descarga.
+
+
+* **Flujo de trabajo**
+
+La plataforma organiza el proceso de diseño muestral en cinco etapas:
+
+1. **Definición del universo:** selección de jurisdicciones y unidades territoriales.
+2. **Configuración de parámetros:** definición del tamaño y criterios de distribución de la muestra.
+3. **Estratificación:** selección de variables y criterios de estratificación.
+4. **Cálculo y visualización:** distribución espacial y análisis de resultados.
+5. **Exportación:** descarga de los resultados y del marco muestral.
+
