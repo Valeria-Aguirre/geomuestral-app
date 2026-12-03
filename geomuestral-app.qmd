@@ -1,4 +1,3 @@
-
 ---
 title: "GeoMuestral"
 format:
@@ -16,6 +15,7 @@ server: shiny
 #| context: setup
 
 library(shiny)
+library(shinyWidgets)
 library(leaflet)
 library(dplyr)
 library(bslib)
@@ -23,59 +23,132 @@ library(bslib)
 
 
 
-
-
 # Diseño Muestral
 
 ## Configuración del Diseño {width=25%}
 
-### 1. Universo de estudio
+### 1. Universo de estudio {height=430}
 
 ```{r}
-selectInput(
-  "jurisdiccion",
-  "Jurisdicción:",
-  choices = c(
-    "Seleccionar jurisdicción" = "",
-    "CABA",
-    "Buenos Aires",
-    "Catamarca",
-    "Chaco",
-    "Córdoba",
-    "Corrientes",
-    "Entre Ríos",
-    "Formosa",
-    "Jujuy",
-    "La Pampa",
-    "La Rioja",
-    "Mendoza",
-    "Misiones",
-    "Neuquén",
-    "Río Negro",
-    "Salta",
-    "San Juan",
-    "San Luis",
-    "Santa Cruz",
-    "Santa Fe",
-    "Santiago del Estero",
-    "Tierra del Fuego",
-    "Tucumán"
-  ),
-  width = "100%"
-)
+### 1. Universo de estudio {height=460}
 
-selectInput(
-  "unidad",
-  "Unidad territorial:",
-  choices = c(
-    "Todas las unidades",
-    "Departamento",
-    "Partido",
-    "Comuna",
-    "Localidad",
-    "Radio censal"
+card(
+  class = "filtros-universo",
+
+  # ------------------------------------------
+  # ÁMBITO GEOGRÁFICO
+  # ------------------------------------------
+
+  tags$label(
+    "Ámbito geográfico:",
+    class = "form-label"
   ),
-  width = "100%"
+
+  radioGroupButtons(
+    inputId = "ambito",
+    label = NULL,
+
+    choices = c(
+      "Nacional" = "nacional",
+      "Provincial" = "provincial",
+      "Localizado" = "localizado"
+    ),
+
+    selected = "provincial",
+    justified = TRUE,
+    individual = TRUE,
+    status = "primary",
+    size = "normal"
+  ),
+
+  tags$hr(class = "separador-filtros"),
+
+  # ------------------------------------------
+  # JURISDICCIÓN
+  # ------------------------------------------
+
+  selectizeInput(
+    "jurisdiccion",
+    "Jurisdicción:",
+
+    choices = c(
+      "CABA",
+      "Buenos Aires",
+      "Catamarca",
+      "Chaco",
+      "Córdoba",
+      "Corrientes",
+      "Entre Ríos",
+      "Formosa",
+      "Jujuy",
+      "La Pampa",
+      "La Rioja",
+      "Mendoza",
+      "Misiones",
+      "Neuquén",
+      "Río Negro",
+      "Salta",
+      "San Juan",
+      "San Luis",
+      "Santa Cruz",
+      "Santa Fe",
+      "Santiago del Estero",
+      "Tierra del Fuego",
+      "Tucumán"
+    ),
+
+    multiple = TRUE,
+
+    options = list(
+      placeholder = "Seleccionar jurisdicción...",
+      plugins = list("remove_button")
+    ),
+
+    width = "100%"
+  ),
+
+  tags$hr(class = "separador-filtros"),
+
+  # ------------------------------------------
+  # DELIMITACIÓN TERRITORIAL
+  # ------------------------------------------
+
+  selectizeInput(
+    "delimitacion",
+    "Delimitación territorial:",
+
+    choices = NULL,
+    multiple = TRUE,
+
+    options = list(
+      placeholder = "Seleccionar áreas...",
+      plugins = list("remove_button")
+    ),
+
+    width = "100%"
+  ),
+
+  tags$hr(class = "separador-filtros"),
+
+  # ------------------------------------------
+  # UNIDAD TERRITORIAL
+  # ------------------------------------------
+
+  selectInput(
+    "unidad",
+    "Unidad territorial de muestreo:",
+
+    choices = c(
+      "Departamento",
+      "Partido",
+      "Comuna",
+      "Localidad",
+      "Radio censal"
+    ),
+
+    selected = "Localidad",
+    width = "100%"
+  )
 )
 ```
 
