@@ -25,144 +25,235 @@ library(bslib)
 
 # Diseño Muestral
 
-## Configuración del Diseño {width=25%}
+## Configuración del Diseño {width=20%}
 
-### 1. Universo de estudio {height=430}
+### Filtros y configuración
 
 ```{r}
-### 1. Universo de estudio {height=460}
+tags$style(HTML("
+  /* Subir y compactar el panel superior de filtros */
+  .sidebar .shiny-input-container,
+  .sidebar .form-group {
+    margin-bottom: 0.45rem !important;
+  }
 
-card(
-  class = "filtros-universo",
+  .sidebar label.form-label,
+  .sidebar .control-label {
+    margin-bottom: 0.2rem !important;
+    font-size: 0.88rem;
+  }
 
-  # ------------------------------------------
-  # ÁMBITO GEOGRÁFICO
-  # ------------------------------------------
+  #ambito .btn-group-container-sw,
+  #ambito .btn-group,
+  #ambito .btn,
+  #ambito .radiobtn {
+    width: 100% !important;
+    text-align: left;
+  }
 
+  /* Color del circulito (radio) dentro de Ámbito geográfico */
+  #ambito input[type=\"radio\"] {
+    accent-color: #203A58 !important;
+  }
+
+  /* Estado base: bien sutil */
+  #ambito .btn,
+  #ambito .radiobtn {
+    background-color: #EAF0F3 !important;
+    border-color: #DCE4E9 !important;
+    color: #263746 !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+    padding-top: 0.28rem !important;
+    padding-bottom: 0.28rem !important;
+  }
+
+  #ambito .btn:hover,
+  #ambito .radiobtn:hover {
+    background-color: #DCE4E9 !important;
+    border-color: #789BA8 !important;
+    color: #263746 !important;
+  }
+
+  /* Solo la opción realmente seleccionada */
+  #ambito .btn.gm-selected,
+  #ambito .radiobtn.gm-selected {
+    background-color: #DCE4E9 !important;
+    border-color: #789BA8 !important;
+    color: #263746 !important;
+    font-weight: 600 !important;
+    box-shadow: inset 3px 0 0 #315D7D !important;
+  }
+
+  /* Compactar en una sola columna Nivel socioeconómico, Densidad poblacional, Sexo y Edad */
+  .gm-estratos .checkbox,
+  .gm-estratos .form-check {
+    margin-top: 0 !important;
+    margin-bottom: 0.1rem !important;
+    min-height: 1.1rem !important;
+    line-height: 1.1 !important;
+  }
+
+  .gm-estratos .form-check-label,
+  .gm-estratos label {
+    font-size: 0.87rem;
+  }
+
+  /* Evitar superposición y barras extra en el slider de Tamaño de la muestra */
+  .gm-slider-wrap .shiny-input-container,
+  .gm-slider-wrap .irs,
+  .gm-slider-wrap .irs--shiny {
+    max-width: 100% !important;
+    overflow: visible !important;
+  }
+
+  .gm-slider-wrap .irs--shiny {
+    height: 36px;
+  }
+
+  .gm-slider-wrap .irs-grid,
+  .gm-slider-wrap .irs-grid-pol,
+  .gm-slider-wrap .irs-grid-text {
+    display: none !important;
+  }
+
+  .gm-slider-wrap ::-webkit-scrollbar {
+    display: none !important;
+    height: 0 !important;
+  }
+
+  .gm-slider-wrap {
+    scrollbar-width: none !important;
+  }
+
+  /* Barra y tirador del slider de Tamaño de la muestra */
+  .irs--shiny .irs-bar {
+    background: #789BA8;
+    border-top: 1px solid #789BA8;
+    border-bottom: 1px solid #789BA8;
+  }
+  .irs--shiny .irs-handle {
+    border-color: #789BA8;
+    background-color: #FFFFFF;
+  }
+  .irs--shiny .irs-from,
+  .irs--shiny .irs-to,
+  .irs--shiny .irs-single {
+    background-color: #315D7D;
+  }
+"))
+
+tags$script(HTML("
+  $(document).on('shiny:bound change', '#ambito', function() {
+    $('#ambito input[type=\"radio\"]').each(function() {
+      var $btn = $(this).closest('.btn, .radiobtn, label');
+      if ($(this).is(':checked')) {
+        $btn.addClass('gm-selected');
+      } else {
+        $btn.removeClass('gm-selected');
+      }
+    });
+  });
+"))
+
+tags$div(
+  style = "margin-top: -4px;",
   tags$label(
     "Ámbito geográfico:",
-    class = "form-label"
+    class = "form-label d-block"
   ),
-
   radioGroupButtons(
     inputId = "ambito",
     label = NULL,
-
     choices = c(
       "Nacional" = "nacional",
       "Provincial" = "provincial",
       "Localizado" = "localizado"
     ),
-
     selected = "provincial",
-    justified = TRUE,
-    individual = TRUE,
-    status = "primary",
-    size = "normal"
-  ),
-
-  tags$hr(class = "separador-filtros"),
-
-  # ------------------------------------------
-  # JURISDICCIÓN
-  # ------------------------------------------
-
-  selectizeInput(
-    "jurisdiccion",
-    "Jurisdicción:",
-
-    choices = c(
-      "CABA",
-      "Buenos Aires",
-      "Catamarca",
-      "Chaco",
-      "Córdoba",
-      "Corrientes",
-      "Entre Ríos",
-      "Formosa",
-      "Jujuy",
-      "La Pampa",
-      "La Rioja",
-      "Mendoza",
-      "Misiones",
-      "Neuquén",
-      "Río Negro",
-      "Salta",
-      "San Juan",
-      "San Luis",
-      "Santa Cruz",
-      "Santa Fe",
-      "Santiago del Estero",
-      "Tierra del Fuego",
-      "Tucumán"
-    ),
-
-    multiple = TRUE,
-
-    options = list(
-      placeholder = "Seleccionar jurisdicción...",
-      plugins = list("remove_button")
-    ),
-
-    width = "100%"
-  ),
-
-  tags$hr(class = "separador-filtros"),
-
-  # ------------------------------------------
-  # DELIMITACIÓN TERRITORIAL
-  # ------------------------------------------
-
-  selectizeInput(
-    "delimitacion",
-    "Delimitación territorial:",
-
-    choices = NULL,
-    multiple = TRUE,
-
-    options = list(
-      placeholder = "Seleccionar áreas...",
-      plugins = list("remove_button")
-    ),
-
-    width = "100%"
-  ),
-
-  tags$hr(class = "separador-filtros"),
-
-  # ------------------------------------------
-  # UNIDAD TERRITORIAL
-  # ------------------------------------------
-
-  selectInput(
-    "unidad",
-    "Unidad territorial de muestreo:",
-
-    choices = c(
-      "Departamento",
-      "Partido",
-      "Comuna",
-      "Localidad",
-      "Radio censal"
-    ),
-
-    selected = "Localidad",
+    justified = FALSE,
+    individual = FALSE,
+    status = "light",
+    size = "sm",
     width = "100%"
   )
 )
-```
 
-### 2. Parámetros de la muestra
-
-```{r}
-sliderInput(
-  "tam_muestra",
-  "Tamaño de la muestra (n):",
-  min = 50,
-  max = 5000,
-  value = 840,
-  step = 10,
+selectizeInput(
+  inputId = "jurisdiccion",
+  label = "Jurisdicción:",
+  choices = c(
+    "CABA",
+    "Buenos Aires",
+    "Catamarca",
+    "Chaco",
+    "Córdoba",
+    "Corrientes",
+    "Entre Ríos",
+    "Formosa",
+    "Jujuy",
+    "La Pampa",
+    "La Rioja",
+    "Mendoza",
+    "Misiones",
+    "Neuquén",
+    "Río Negro",
+    "Salta",
+    "San Juan",
+    "San Luis",
+    "Santa Cruz",
+    "Santa Fe",
+    "Santiago del Estero",
+    "Tierra del Fuego",
+    "Tucumán"
+  ),
+  multiple = TRUE,
+  options = list(
+    placeholder = "Seleccionar jurisdicción...",
+    plugins = list("remove_button")
+  ),
   width = "100%"
+)
+
+selectizeInput(
+  inputId = "delimitacion",
+  label = "Delimitación territorial:",
+  choices = NULL,
+  multiple = TRUE,
+  options = list(
+    placeholder = "Seleccionar áreas...",
+    plugins = list("remove_button")
+  ),
+  width = "100%"
+)
+
+selectInput(
+  inputId = "unidad",
+  label = "Unidad territorial de muestreo:",
+  choices = c(
+    "Departamento",
+    "Partido",
+    "Comuna",
+    "Localidad",
+    "Radio censal"
+  ),
+  selected = "Localidad",
+  width = "100%"
+)
+
+tags$div(
+  class = "gm-slider-wrap",
+  style = "margin-top: 2px; margin-bottom: 6px;",
+  sliderInput(
+    inputId = "tam_muestra",
+    label = "Tamaño de la muestra (n):",
+    min = 50,
+    max = 5000,
+    value = 840,
+    step = 10,
+    ticks = FALSE,
+    width = "100%"
+  )
 )
 
 selectInput(
@@ -175,55 +266,50 @@ selectInput(
   ),
   width = "100%"
 )
-```
 
-### 3. Estratificación
-
-```{r}
-checkboxInput(
-  "nivel_socio",
-  "Nivel socioeconómico",
-  value = FALSE
+tags$div(
+  class = "gm-estratos",
+  style = "margin-bottom: 6px;",
+  checkboxInput(
+    "nivel_socio",
+    "Nivel socioeconómico",
+    value = FALSE
+  ),
+  checkboxInput(
+    "densidad",
+    "Densidad poblacional",
+    value = FALSE
+  ),
+  checkboxInput(
+    "sexo",
+    "Sexo",
+    value = FALSE
+  ),
+  checkboxInput(
+    "edad",
+    "Edad",
+    value = FALSE
+  )
 )
 
-checkboxInput(
-  "densidad",
-  "Densidad poblacional",
-  value = FALSE
-)
-
-checkboxInput(
-  "sexo",
-  "Sexo",
-  value = FALSE
-)
-
-checkboxInput(
-  "edad",
-  "Edad",
-  value = FALSE
-)
-```
-
-### Acciones
-
-```{r}
 actionButton(
   "calcular",
   "CALCULAR MUESTRA",
-  class = "btn-primary btn-block"
+  class = "btn-primary btn-sm btn-block"
 )
 
 actionButton(
   "restablecer",
   "RESTABLECER FILTROS",
-  class = "btn-outline-secondary btn-block"
+  class = "btn-outline-secondary btn-sm btn-block"
 )
 ```
 
-## Distribución espacial {width=50%}
 
-### Indicadores generales {height=115}
+
+## Distribución espacial {width=55%}
+
+### Indicadores generales {height=120}
 
 ```{r}
 tags$div(
@@ -250,7 +336,7 @@ tags$div(
 )
 ```
 
-### Mapa de distribución muestral {height=680}
+### Mapa de distribución muestral {height=720}
 
 ```{r}
 tags$div(
@@ -266,6 +352,8 @@ tags$div(
   )
 )
 ```
+
+
 
 ## Resultados de la distribución {width=25%}
 
