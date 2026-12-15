@@ -1,0 +1,87 @@
+﻿cod_variable,entidad,variable,descripcion,tipo_variable
+DPTO_IDPTO,DPTO,IDPTO,Departamento,categorica
+DPTO_NDPTO,DPTO,NDPTO,Departamento,categorica
+DPTO_REDCODEN,DPTO,REDCODEN,Departamento,categorica
+FRAC_IDFRAC,FRAC,IDFRAC,Fraccion,categorica
+FRAC_REDCODEN,FRAC,REDCODEN,Fracción,categorica
+HOGAR_EDUHOG,HOGAR,EDUHOG,Clima educativo del hogar,categorica
+HOGAR_H10,HOGAR,H10,Material predominante de los pisos,categorica
+HOGAR_H11,HOGAR,H11,Material predominante de la cubierta exterior del techo,categorica
+HOGAR_H13,HOGAR,H13,Tenencia de agua,categorica
+HOGAR_H14,HOGAR,H14,Procedencia del agua para beber y cocinar,categorica
+HOGAR_H15_17,HOGAR,H15_17,Inodoro con desacarga de agua,categorica
+HOGAR_H15_17_18,HOGAR,H15_17_18,Servicio sanitario,categorica
+HOGAR_H16,HOGAR,H16,Cantidad de baños,categorica
+HOGAR_H18,HOGAR,H18,Desagüe del inodoro,categorica
+HOGAR_H19,HOGAR,H19,Combustible usado principalmente para cocinar,categorica
+HOGAR_H20,HOGAR,H20,Total de habitaciones o piezas,categorica
+HOGAR_H20CP,HOGAR,H20CP,Hacinamiento del hogar,categorica
+HOGAR_H22,HOGAR,H22,Propiedad de la vivienda,categorica
+HOGAR_H23,HOGAR,H23,Tenencia de escritura o boleto,categorica
+HOGAR_H24A,HOGAR,H24A,El hogar tiene internet en la vivienda,categorica
+HOGAR_H24B,HOGAR,H24B,El hogar tiene celular con internet,categorica
+HOGAR_H24C,HOGAR,H24C,"El hogar tiene computadora, tablet",categorica
+HOGAR_HOGMIG,HOGAR,HOGMIG,Hogar con al menos un migrante,categorica
+HOGAR_HTOTMIG,HOGAR,HTOTMIG,Hogar con migrantes,categorica
+HOGAR_INMAT,HOGAR,INMAT,Calidad de los materiales,categorica
+HOGAR_IPMH,HOGAR,IPMH,Indice de privación material de los hogares,categorica
+HOGAR_NBI_ESC,HOGAR,NBI_ESC,NBI Escolaridad,categorica
+HOGAR_NBI_HAC,HOGAR,NBI_HAC,NBI Hacinamiento,categorica
+HOGAR_NBI_SAN,HOGAR,NBI_SAN,NBI Condiciones sanitarias,categorica
+HOGAR_NBI_SUB,HOGAR,NBI_SUB,NBI Capacidad de subsistencia,categorica
+HOGAR_NBI_TOT,HOGAR,NBI_TOT,Necesidades básicas insatisfechas,categorica
+HOGAR_NBI_VIV,HOGAR,NBI_VIV,NBI Vivienda de tipo inconveniente,categorica
+HOGAR_NHOGH,HOGAR,NHOGH,hogar-numero,categorica
+HOGAR_TIPHOGAR,HOGAR,TIPHOGAR,Tipo de hogar agregado,categorica
+HOGAR_TOTPOBH,HOGAR,TOTPOBH,Cantidad de personas en el hogar,categorica
+PERSONA_AESC,PERSONA,AESC,Años de escolaridad completos,categorica
+PERSONA_CONASI,PERSONA,CONASI,Condición de asistencia escolar,categorica
+PERSONA_CONDACT,PERSONA,CONDACT,Condición de actividad económica,categorica
+PERSONA_CONDACTD,PERSONA,CONDACTD,Condición de actividad económica combinada,categorica
+PERSONA_DESCAPOR,PERSONA,DESCAPOR,Descuento o aporte jubilatorio,categorica
+PERSONA_EDAD,PERSONA,EDAD,Edad,categorica
+PERSONA_EDADGRU,PERSONA,EDADGRU,Edad en grandes grupos,categorica
+PERSONA_EDADQUI,PERSONA,EDADQUI,Edad en grupos quinquenales,categorica
+PERSONA_LETRA,PERSONA,LETRA,Rama de actividad económica (primer nivel),categorica
+PERSONA_MNI,PERSONA,MNI,Máximo nivel de instrucción alcanzado,categorica
+PERSONA_NIV_ASI,PERSONA,NIV_ASI,Nivel más alto al que asistió,categorica
+PERSONA_P01,PERSONA,P01,Relación o parentesco con el jefe(a) del hogar,categorica
+PERSONA_P02,PERSONA,P02,Sexo registrado al nacer,categorica
+PERSONA_P06,PERSONA,P06,Cursa o asiste a algún establecimiento educativo,categorica
+PERSONA_P07,PERSONA,P07,Nivel educativo que está cursando,categorica
+PERSONA_P08,PERSONA,P08,Grado o año que está cursando,categorica
+PERSONA_P09,PERSONA,P09,Cursó o asistió a algún establecimiento educativo,categorica
+PERSONA_P10,PERSONA,P10,Nivel más alto que cursó,categorica
+PERSONA_P11,PERSONA,P11,Nivel completado,categorica
+PERSONA_P12,PERSONA,P12,Grados o años aprobados,categorica
+PERSONA_P13,PERSONA,P13,Lugar de nacimiento,categorica
+PERSONA_P14,PERSONA,P14,Provincia de nacimiento,categorica
+PERSONA_P15,PERSONA,P15,País de nacimiento,categorica
+PERSONA_P16,PERSONA,P16,Año de llegada a la Argentina,categorica
+PERSONA_P17,PERSONA,P17,Lugar de residencia hace 5 años,categorica
+PERSONA_P18,PERSONA,P18,Provincia de residencia hace 5 años,categorica
+PERSONA_P19,PERSONA,P19,Cobertura de salud,categorica
+PERSONA_P20,PERSONA,P20,Cobra jubilación o pensión,categorica
+PERSONA_P21,PERSONA,P21,Tipo de jubilación o pensión que cobra,categorica
+PERSONA_P30,PERSONA,P30,Ese trabajo ¿lo hace como…,categorica
+PERSONA_P33,PERSONA,P33,"Actividad principal de la empresa, negocio, institución en la que trabaja p trabajo que realiza por su cuenta",categorica
+PERSONA_P35,PERSONA,P35,Cuántas hijas e hijos nacidos vivos tuvo en total,categorica
+PERSONA_P36,PERSONA,P36,Cuántas hijas e hijos están vivos actualmente,categorica
+PROV_IDPROV,PROV,IDPROV,Provincia,categorica
+PROV_NPROV,PROV,NPROV,Provincia,categorica
+PROV_REDCODEN,PROV,REDCODEN,Provincia,categorica
+RADIO_IDRADIO,RADIO,IDRADIO,Radio,categorica
+RADIO_REDCODEN,RADIO,REDCODEN,Radio,categorica
+VIVIENDA_CATGL,VIVIENDA,CATGL,Categoría de Gobierno,categorica
+VIVIENDA_CODAGLO,VIVIENDA,CODAGLO,Aglomerado,categorica
+VIVIENDA_CODGL,VIVIENDA,CODGL,Gobierno Local,categorica
+VIVIENDA_CODLOC,VIVIENDA,CODLOC,Localidad,categorica
+VIVIENDA_TIPOVIVG,VIVIENDA,TIPOVIVG,Tipo de vivienda agrupado,categorica
+VIVIENDA_TIPO_RADIO,VIVIENDA,TIPO_RADIO,Tipo de Radio,categorica
+VIVIENDA_TOTPOBV,VIVIENDA,TOTPOBV,Cantidad de personas en la vivienda,categorica
+VIVIENDA_URP,VIVIENDA,URP,Área urbano rural,categorica
+VIVIENDA_V01,VIVIENDA,V01,Tipo de vivienda,categorica
+VIVIENDA_V01_1,VIVIENDA,V01_1,Tipo de vivienda particular ocupada,categorica
+VIVIENDA_V02,VIVIENDA,V02,Condición de ocupación,categorica
+VIVIENDA_V04,VIVIENDA,V04,Motivo por el que no realizó la entrevista,categorica
+VIVIENDA_V06,VIVIENDA,V06,Cantidad de hogares,categorica

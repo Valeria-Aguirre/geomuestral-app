@@ -16,296 +16,1812 @@ server: shiny
 
 library(shiny)
 library(shinyWidgets)
+library(shinyjs)
 library(leaflet)
 library(dplyr)
 library(bslib)
+library(sf)
+library(flextable)
+library(officer)
+
 ```
 
+```{r}
+#| context: setup
+# Cargar base marco censal consolidado 
+marco_censo_2022 <- readRDS(file.path("Datos", "marco_censo_2022.rds"))
+
+#Funcion de tablas
+armar_dt_gm <- function(
+  df,
+  cols_derecha = NULL,
+  fila_total = NULL,
+  scroll_y = "155px"
+) {
+  tiene_total <- !is.null(fila_total)
+
+  df_final <- if (tiene_total) {
+    dplyr::bind_rows(df, fila_total)
+  } else {
+    df
+  }
+
+  idx_total <- nrow(df_final) - 1L
+
+  callback_js <- if (tiene_total) {
+    DT::JS(sprintf(
+      "table.row(%d).nodes().to$().addClass('gm-fila-total');",
+      idx_total
+    ))
+  } else {
+    NULL
+  }
+
+  out <- DT::datatable(
+    df_final,
+    rownames = FALSE,
+    selection = "none",
+    options = list(
+      paging = FALSE,
+      searching = FALSE,
+      info = FALSE,
+      ordering = FALSE,
+      scrollY = scroll_y,
+      scrollX = TRUE,
+      scrollCollapse = TRUE,
+      dom = "t"
+    ),
+    callback = callback_js
+  )
+
+  if (!is.null(cols_derecha) && length(cols_derecha) > 0) {
+    out <- DT::formatStyle(
+      out,
+      columns = cols_derecha,
+      `text-align` = "right"
+    )
+  }
+
+  out
+}
+```
 
 
 # Diseño Muestral
 
-## Configuración del Diseño {width=25%}
+## Configuración del Diseño {width=20%}
 
-### 1. Universo de estudio {height=430}
+### Filtros y configuración dediseño en html
+
 
 ```{r}
-### 1. Universo de estudio {height=460}
+tags$style(HTML("
+  /* Subir y compactar el panel superior de filtros */
+  .sidebar .shiny-input-container,
+  .sidebar .form-group {
+    margin-bottom: 0.45rem !important;
+  }
 
-card(
-  class = "filtros-universo",
+  .sidebar label.form-label,
+  .sidebar .control-label {
+    margin-bottom: 0.2rem !important;
+    font-size: 0.88rem;
+  }
 
-  # ------------------------------------------
-  # ÁMBITO GEOGRÁFICO
-  # ------------------------------------------
+  /* Titulo general arriba del panel */
+  .gm-titulo-general {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #203A58;
+    margin-top: -2px;
+    margin-bottom: 0.5rem;
+    line-height: 1.2;
+  }
 
+  #ambito .btn-group-container-sw,
+  #ambito .btn-group,
+  #ambito .btn,
+  #ambito .radiobtn {
+    width: 100% !important;
+    text-align: left;
+  }
+
+  /* Color del circulito (radio) dentro de Ambito geografico */
+  #ambito input[type='radio'] {
+    accent-color: #203A58 !important;
+  }
+
+  /* Recuadro con fondo blanco (sin relleno gris azulado) */
+  #ambito .btn,
+  #ambito .radiobtn {
+    background-color: #FFFFFF !important;
+    border-color: #DCE4E9 !important;
+    color: #263746 !important;
+    font-weight: 400 !important;
+    box-shadow: none !important;
+    padding-top: 0.28rem !important;
+    padding-bottom: 0.28rem !important;
+  }
+
+  #ambito .btn:hover,
+  #ambito .radiobtn:hover {
+    background-color: #FAFBFD !important;
+    border-color: #789BA8 !important;
+    color: #263746 !important;
+  }
+
+  /* Opcion seleccionada: mantiene fondo blanco y marca con borde/acento sutil */
+  #ambito .btn.gm-selected,
+  #ambito .radiobtn.gm-selected {
+    background-color: #FFFFFF !important;
+    border-color: #789BA8 !important;
+    color: #203A58 !important;
+    font-weight: 600 !important;
+    box-shadow: inset 3px 0 0 #315D7D !important;
+  }
+
+  /* Apariencia de filtro bloqueado */
+  .gm-bloqueado {
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
+  /* Compactar en una sola columna Nivel socioeconomico, Densidad poblacional, Sexo y Edad */
+  .gm-estratos .checkbox,
+  .gm-estratos .form-check {
+    margin-top: 0 !important;
+    margin-bottom: 0.1rem !important;
+    min-height: 1.1rem !important;
+    line-height: 1.1 !important;
+  }
+
+  .gm-estratos .form-check-label,
+  .gm-estratos label {
+    font-size: 0.87rem;
+  }
+
+  /* Evitar superposicion y barras extra en el slider de Tamano de la muestra */
+  .gm-slider-wrap .shiny-input-container,
+  .gm-slider-wrap .irs,
+  .gm-slider-wrap .irs--shiny {
+    max-width: 100% !important;
+    overflow: visible !important;
+  }
+
+  .gm-slider-wrap .irs--shiny {
+    height: 36px;
+  }
+
+  .gm-slider-wrap .irs-grid,
+  .gm-slider-wrap .irs-grid-pol,
+  .gm-slider-wrap .irs-grid-text {
+    display: none !important;
+  }
+
+  .gm-slider-wrap ::-webkit-scrollbar {
+    display: none !important;
+    height: 0 !important;
+  }
+
+  .gm-slider-wrap {
+    scrollbar-width: none !important;
+  }
+
+  /* Barra y tirador del slider de Tamano de la muestra */
+  .irs--shiny .irs-bar {
+    background: #789BA8;
+    border-top: 1px solid #789BA8;
+    border-bottom: 1px solid #789BA8;
+  }
+
+  .irs--shiny .irs-handle {
+    border-color: #789BA8;
+    background-color: #FFFFFF;
+  }
+
+  .irs--shiny .irs-from,
+  .irs--shiny .irs-to,
+  .irs--shiny .irs-single {
+    background-color: #315D7D;
+  }
+
+  /* Subtitulos de seccion dentro del sidebar con el mismo azul del titulo */
+  .sidebar .gm-seccion-titulo,
+  .gm-seccion-titulo {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #203A58 !important;
+    background-color: #EEF3F6;
+    padding: 0.25rem 0.45rem;
+    border-radius: 3px;
+    border-bottom: 1px solid #DCE4E9;
+    margin-top: 0.2rem;
+    margin-bottom: 0.45rem;
+  }
+
+  .sidebar .gm-seccion-titulo.gm-segunda,
+  .gm-seccion-titulo.gm-segunda {
+    margin-top: 1.35rem !important;
+  }
+
+  /* KPIs centrados sin doble recuadro y con fuentes mas grandes */
+  .indicadores {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    height: 100%;
+    align-items: center;
+  }
+
+  .indicadores .indicador {
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0.2rem 0.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .indicadores .indicador > span {
+    font-size: 0.98rem !important;
+    font-weight: 500;
+    color: #4A5B68;
+    line-height: 1.2;
+  }
+
+  .indicadores .indicador > h3,
+  .indicadores .indicador > h3 .shiny-text-output {
+    margin: 0 !important;
+    font-size: 1.95rem !important;
+    font-weight: 700 !important;
+    color: #203A58 !important;
+    line-height: 1.1 !important;
+  }
+
+  /* Estilo general de tablas DT en GeoMuestral */
+  .dataTables_wrapper {
+    font-size: 0.8rem;
+  }
+
+  table.dataTable thead th,
+  table.dataTable thead td,
+  .dataTables_wrapper table.dataTable thead th {
+    background-color: #203A58 !important;
+    color: #FFFFFF !important;
+    font-weight: 600 !important;
+    border-bottom: 1px solid #203A58 !important;
+    padding: 0.35rem 0.45rem !important;
+    white-space: nowrap;
+  }
+
+  table.dataTable thead th * {
+    color: #FFFFFF !important;
+  }
+  
+  
+
+  table.dataTable tbody td {
+    padding: 0.3rem 0.45rem !important;
+    border-color: #E6ECF0 !important;
+    vertical-align: middle;
+  }
+
+  table.dataTable tbody tr:hover td {
+    background-color: #F5F8FA !important;
+  }
+
+  /* Fila final de Total bien marcada en negrita */
+  table.dataTable tbody tr.gm-fila-total td,
+  table.dataTable tbody tr.gm-fila-total td *,
+  table.dataTable tbody tr:last-child td,
+  table.dataTable tbody tr:last-child td * {
+    background-color: #EEF3F6 !important;
+    color: #203A58 !important;
+    font-weight: 700 !important;
+  }
+
+  table.dataTable tbody tr.gm-fila-total td,
+  table.dataTable tbody tr:last-child td {
+    border-top: 2px solid #203A58 !important;
+  }
+
+  /* Evita doble barra de scroll solo en las tarjetas de tablas */
+  .card-body:has(.dataTables_wrapper) {
+    overflow: hidden !important;
+  }
+
+  .card-body:has(.dataTables_wrapper) .shiny-html-output {
+    max-height: 100%;
+    overflow-y: auto !important;
+  }
+
+
+
+  /* Compactar la tarjeta superior de sintesis en la columna derecha */
+  .resumen-placeholder {
+    padding: 0.35rem 0.6rem !important;
+  }
+
+  .resumen-placeholder h3 {
+    margin: 0.1rem 0 !important;
+    font-size: 1.35rem !important;
+  }
+
+  /* Tarjeta superior derecha: sintesis limpia y metricas */
+  .gm-resumen-box {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.5rem;
+    height: 100%;
+    padding: 0.25rem 0.35rem;
+    background-color: #FFFFFF;
+  }
+
+  .gm-resumen-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid #E6ECF0;
+  }
+
+  .gm-resumen-titulo {
+    margin: 0;
+    font-size: 0.96rem;
+    font-weight: 600;
+    color: #203A58;
+    line-height: 1.2;
+  }
+
+  .gm-resumen-texto {
+    margin: 0;
+    padding: 0.15rem 0 0.35rem 0;
+    font-size: 0.8rem;
+    line-height: 1.38;
+    color: #263746;
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid #E6ECF0;
+  }
+
+  .gm-metricas-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.4rem;
+    padding-top: 0.15rem;
+  }
+
+  .gm-metrica-item {
+    text-align: center;
+    padding: 0.15rem 0.25rem;
+  }
+
+  .gm-metrica-label {
+    display: block;
+    font-size: 0.72rem;
+    color: #5C6F7E;
+    margin-bottom: 0.1rem;
+  }
+
+  .gm-metrica-valor {
+    display: block;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #203A58;
+    line-height: 1.2;
+  }
+
+  /* Cabecera de tabla fija al scrollear dentro del contenedor */
+  table.dataTable thead th {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 2 !important;
+  }
+  
+  /* Aumentar ligeramente solo las métricas del panel derecho (Margen de error / Relación / Cobertura) */
+    .gm-metrica-label {
+      font-size: 0.85rem !important;
+    }
+
+  .gm-metrica-valor {
+    font-size: 1.08rem !important;
+  }
+  
+    /* Más aire vertical en síntesis y métricas del panel derecho */
+  .gm-resumen-box {
+    gap: 0.65rem !important;
+    padding: 0.35rem 0.4rem !important;
+  }
+  
+  .gm-resumen-texto {
+    line-height: 1.48 !important;
+    padding: 0.25rem 0 0.55rem 0 !important;
+  }
+  
+  /* Subir ligeramente las KPIs para reducir espacio con la línea inferior */
+  .gm-metricas-grid {
+    padding-top: 0.15rem !important;
+    padding-bottom: 0 !important;
+    gap: 0.45rem !important;
+  }
+  
+  .gm-metrica-item {
+    padding: 0.05rem 0.25rem 0 0.25rem !important;
+  }
+  
+  .gm-metrica-label {
+    margin-bottom: 0.12rem !important;
+  }
+  
+  .gm-metrica-valor {
+    line-height: 1.05 !important;
+    margin-bottom: 0 !important;
+  }
+    
+"))
+
+tags$script(HTML("
+  $(document).on('shiny:bound change', '#ambito', function() {
+    $('#ambito input[type=\"radio\"]').each(function() {
+      var $btn =$(this).closest('.btn, .radiobtn, label');
+      if ($(this).is(':checked')) {$btn.addClass('gm-selected');
+      } else {
+        $btn.removeClass('gm-selected');
+      }
+    });
+  });
+"))
+
+# --- TITULO GENERAL ---
+tags$div(class = "gm-titulo-general", "Configuración del Diseño")
+
+# --- 1. UNIVERSO DE ESTUDIO ---
+tags$div(class = "gm-seccion-titulo", "1. Universo de estudio")
+
+tags$div(
+  style = "margin-top: -4px;",
   tags$label(
     "Ámbito geográfico:",
-    class = "form-label"
+    class = "form-label d-block"
   ),
-
   radioGroupButtons(
     inputId = "ambito",
     label = NULL,
-
     choices = c(
       "Nacional" = "nacional",
       "Provincial" = "provincial",
       "Localizado" = "localizado"
     ),
-
     selected = "provincial",
-    justified = TRUE,
-    individual = TRUE,
-    status = "primary",
-    size = "normal"
-  ),
-
-  tags$hr(class = "separador-filtros"),
-
-  # ------------------------------------------
-  # JURISDICCIÓN
-  # ------------------------------------------
-
-  selectizeInput(
-    "jurisdiccion",
-    "Jurisdicción:",
-
-    choices = c(
-      "CABA",
-      "Buenos Aires",
-      "Catamarca",
-      "Chaco",
-      "Córdoba",
-      "Corrientes",
-      "Entre Ríos",
-      "Formosa",
-      "Jujuy",
-      "La Pampa",
-      "La Rioja",
-      "Mendoza",
-      "Misiones",
-      "Neuquén",
-      "Río Negro",
-      "Salta",
-      "San Juan",
-      "San Luis",
-      "Santa Cruz",
-      "Santa Fe",
-      "Santiago del Estero",
-      "Tierra del Fuego",
-      "Tucumán"
-    ),
-
-    multiple = TRUE,
-
-    options = list(
-      placeholder = "Seleccionar jurisdicción...",
-      plugins = list("remove_button")
-    ),
-
-    width = "100%"
-  ),
-
-  tags$hr(class = "separador-filtros"),
-
-  # ------------------------------------------
-  # DELIMITACIÓN TERRITORIAL
-  # ------------------------------------------
-
-  selectizeInput(
-    "delimitacion",
-    "Delimitación territorial:",
-
-    choices = NULL,
-    multiple = TRUE,
-
-    options = list(
-      placeholder = "Seleccionar áreas...",
-      plugins = list("remove_button")
-    ),
-
-    width = "100%"
-  ),
-
-  tags$hr(class = "separador-filtros"),
-
-  # ------------------------------------------
-  # UNIDAD TERRITORIAL
-  # ------------------------------------------
-
-  selectInput(
-    "unidad",
-    "Unidad territorial de muestreo:",
-
-    choices = c(
-      "Departamento",
-      "Partido",
-      "Comuna",
-      "Localidad",
-      "Radio censal"
-    ),
-
-    selected = "Localidad",
+    justified = FALSE,
+    individual = FALSE,
+    status = "light",
+    size = "sm",
     width = "100%"
   )
 )
-```
 
-### 2. Parámetros de la muestra
+uiOutput("ui_jurisdiccion")
+uiOutput("ui_delimitacion")
 
-```{r}
-sliderInput(
-  "tam_muestra",
-  "Tamaño de la muestra (n):",
-  min = 50,
-  max = 5000,
-  value = 840,
-  step = 10,
+# --- 2. ASIGNACION MUESTRAL ---
+tags$div(class = "gm-seccion-titulo gm-segunda", "2. Asignación muestral")
+
+selectInput(
+  inputId = "unidad",
+  label = "Unidad territorial de muestreo:",
+  choices = c(
+    "Departamento / Partido / Comuna" = "depto",
+    "Radio censal" = "radio"
+  ),
+  selected = "depto",
   width = "100%"
+)
+
+tags$div(
+  class = "gm-slider-wrap",
+  style = "margin-top: 2px; margin-bottom: 6px;",
+  sliderInput(
+    inputId = "tam_muestra",
+    label = "Tamaño de la muestra (n):",
+    min = 50,
+    max = 5000,
+    value = 840,
+    step = 10,
+    ticks = FALSE,
+    width = "100%"
+  )
 )
 
 selectInput(
-  "criterio",
-  "Criterio de distribución:",
+  inputId = "criterio",
+  label = "Criterio de distribución:",
   choices = c(
-    "Proporcional a viviendas",
-    "Asignación igualitaria",
-    "Asignación personalizada"
+    "Proporcional a viviendas" = "proporcional",
+    "Asignación igualitaria" = "igualitaria"
   ),
+  selected = "proporcional",
   width = "100%"
 )
-```
 
-### 3. Estratificación
-
-```{r}
-checkboxInput(
-  "nivel_socio",
-  "Nivel socioeconómico",
-  value = FALSE
+tags$label(
+  "Cuotas:",
+  class = "form-label d-block",
+  style = "margin-top: 4px; margin-bottom: 0.2rem; font-size: 0.78rem; font-weight: 500; color: #263746;"
 )
 
-checkboxInput(
-  "densidad",
-  "Densidad poblacional",
-  value = FALSE
+tags$div(
+  class = "gm-estratos",
+  style = "margin-bottom: 8px;",
+  checkboxInput("nivel_socio", "Nivel socioeconómico", value = FALSE),
+  checkboxInput("densidad", "Densidad poblacional", value = FALSE),
+  checkboxInput("sexo", "Sexo", value = FALSE),
+  checkboxInput("edad", "Edad", value = FALSE)
 )
 
-checkboxInput(
-  "sexo",
-  "Sexo",
-  value = FALSE
-)
-
-checkboxInput(
-  "edad",
-  "Edad",
-  value = FALSE
-)
-```
-
-### Acciones
-
-```{r}
 actionButton(
   "calcular",
   "CALCULAR MUESTRA",
-  class = "btn-primary btn-block"
+  class = "btn-primary btn-sm w-100 mb-1"
 )
 
 actionButton(
   "restablecer",
   "RESTABLECER FILTROS",
-  class = "btn-outline-secondary btn-block"
+  class = "btn-outline-secondary btn-sm w-100"
 )
 ```
 
+
+### Ajustes de filtros
+
+```{r}
+#| context: server
+
+# Mapeo entre etiqueta visible en la UI y valores reales en marco_censo_2022$provincia
+mapa_jurisdicciones <- list(
+  "CABA"                = c("Caba", "CABA", "Ciudad Autónoma de Buenos Aires"),
+  "Buenos Aires"        = "Buenos Aires",
+  "Catamarca"           = "Catamarca",
+  "Chaco"               = "Chaco",
+  "Chubut"              = "Chubut",
+  "Córdoba"             = "Córdoba",
+  "Corrientes"          = "Corrientes",
+  "Entre Ríos"          = "Entre Ríos",
+  "Formosa"             = "Formosa",
+  "Jujuy"               = "Jujuy",
+  "La Pampa"            = "La Pampa",
+  "La Rioja"            = "La Rioja",
+  "Mendoza"             = "Mendoza",
+  "Misiones"            = "Misiones",
+  "Neuquén"             = "Neuquén",
+  "Río Negro"           = "Río Negro",
+  "Salta"               = "Salta",
+  "San Juan"            = "San Juan",
+  "San Luis"            = "San Luis",
+  "Santa Cruz"          = "Santa Cruz",
+  "Santa Fe"            = "Santa Fe",
+  "Santiago del Estero" = "Santiago del Estero",
+  "Tierra del Fuego"    = "Tierra del Fuego",
+  "Tucumán"             = "Tucumán"
+)
+
+resolver_provincias <- function(jur_seleccionadas) {
+  if (length(jur_seleccionadas) == 0) return(character(0))
+  unique(unlist(mapa_jurisdicciones[jur_seleccionadas], use.names = FALSE))
+}
+
+# 1. "Jurisdicción": bloqueada en "nacional", habilitada en "provincial" y "localizado"
+output$ui_jurisdiccion <- renderUI({
+  amb <- req(input$ambito)
+  bloqueado <- identical(amb, "nacional")
+
+  control <- selectizeInput(
+    inputId = "jurisdiccion",
+    label = "Jurisdicción:",
+    choices = names(mapa_jurisdicciones),
+    selected = if (bloqueado) character(0) else isolate(input$jurisdiccion),
+    multiple = TRUE,
+    options = list(
+      placeholder = if (bloqueado) "No aplica" else "Seleccionar...",
+      plugins = list("remove_button")
+    ),
+    width = "100%"
+  )
+
+  if (bloqueado) {
+    tags$div(class = "gm-bloqueado", control)
+  } else {
+    control
+  }
+})
+
+# 2. "Delimitación territorial": solo depende de "ambito" para no resetearse al cambiar jurisdicción
+output$ui_delimitacion <- renderUI({
+  amb <- req(input$ambito)
+  habilitado <- identical(amb, "localizado")
+
+  control <- selectizeInput(
+    inputId = "delimitacion",
+    label = "Delimitación territorial:",
+    choices = character(0),
+    selected = isolate(input$delimitacion),
+    multiple = TRUE,
+    options = list(
+      placeholder = if (habilitado) "Seleccionar..." else "No aplica",
+      plugins = list("remove_button")
+    ),
+    width = "100%"
+  )
+
+  if (!habilitado) {
+    tags$div(class = "gm-bloqueado", control)
+  } else {
+    control
+  }
+})
+
+# 3. Poblar y actualizar "delimitacion" según "ambito" y "jurisdiccion"
+observe({
+  amb <- req(input$ambito)
+  jur <- input$jurisdiccion
+
+  if (!identical(amb, "localizado") || length(jur) == 0) {
+    updateSelectizeInput(
+      session = session,
+      inputId = "delimitacion",
+      choices = character(0),
+      selected = character(0),
+      server = FALSE
+    )
+    return()
+  }
+
+  provs_match <- resolver_provincias(jur)
+
+  areas <- marco_censo_2022 |>
+    mutate(
+      provincia_chr  = as.character(provincia),
+      cod_dpto_5_chr = as.character(cod_dpto_5),
+      depto_chr      = as.character(depto_nombre)
+    ) |>
+    filter(
+      provincia_chr %in% provs_match,
+      !is.na(cod_dpto_5_chr),
+      nzchar(cod_dpto_5_chr),
+      !is.na(depto_chr),
+      nzchar(depto_chr)
+    ) |>
+    distinct(provincia_chr, cod_dpto_5_chr, depto_chr) |>
+    arrange(depto_chr, provincia_chr)
+
+  if (nrow(areas) == 0) {
+    updateSelectizeInput(
+      session = session,
+      inputId = "delimitacion",
+      choices = character(0),
+      selected = character(0),
+      server = FALSE
+    )
+    return()
+  }
+
+  etiquetas <- if (length(jur) > 1) {
+    paste0(areas$depto_chr, " (", areas$provincia_chr, ")")
+  } else {
+    areas$depto_chr
+  }
+
+  opciones_delim <- setNames(areas$cod_dpto_5_chr, etiquetas)
+  seleccion_valida <- intersect(isolate(input$delimitacion), opciones_delim)
+
+  updateSelectizeInput(
+    session = session,
+    inputId = "delimitacion",
+    choices = opciones_delim,
+    selected = seleccion_valida,
+    server = FALSE
+  )
+})
+
+# 4. Etiqueta dinámica de "Unidad territorial de muestreo"
+observe({
+  jur <- input$jurisdiccion
+
+  etiqueta_primer_nivel <- if (length(jur) == 1 && identical(jur, "CABA")) {
+    "Comuna"
+  } else if (length(jur) == 1 && identical(jur, "Buenos Aires")) {
+    "Partido"
+  } else if (length(jur) == 1) {
+    "Departamento"
+  } else {
+    "Departamento / Partido / Comuna"
+  }
+
+  seleccion_actual <- isolate(input$unidad)
+  if (is.null(seleccion_actual) || !seleccion_actual %in% c("depto", "radio")) {
+    seleccion_actual <- "depto"
+  }
+
+  opciones_unidad <- c("depto", "radio")
+  names(opciones_unidad) <- c(etiqueta_primer_nivel, "Radio censal")
+
+  updateSelectInput(
+    session = session,
+    inputId = "unidad",
+    choices = opciones_unidad,
+    selected = seleccion_actual
+  )
+})
+
+# 5. Restablecer filtros
+observeEvent(input$restablecer, {
+  updateRadioGroupButtons(session, "ambito", selected = "provincial")
+  updateSelectizeInput(session, "jurisdiccion", selected = character(0))
+  updateSelectizeInput(session, "delimitacion", choices = character(0), selected = character(0))
+  updateSelectInput(session, "unidad", selected = "depto")
+  updateSliderInput(session, "tam_muestra", value = 840)
+  updateSelectInput(session, "criterio", selected = "proporcional")
+  updateCheckboxInput(session, "nivel_socio", value = FALSE)
+  updateCheckboxInput(session, "densidad", value = FALSE)
+  updateCheckboxInput(session, "sexo", value = FALSE)
+  updateCheckboxInput(session, "edad", value = FALSE)
+})
+```
+
+
+## Cálculo reactivo de la muestra
+
+```{r}
+#| context: server
+
+# --- Cálculo central de la muestra al presionar "CALCULAR MUESTRA" ---
+resultado_muestra <- eventReactive(input$calcular, {
+  amb     <- input$ambito %||% "provincial"
+  jur     <- input$jurisdiccion
+  delim   <- input$delimitacion
+  uni     <- input$unidad %||% "depto"
+  n_total <- as.numeric(input$tam_muestra %||% 840)
+  crit    <- input$criterio %||% "proporcional"
+
+  if (identical(amb, "provincial")) {
+    validate(
+      need(length(jur) > 0, "Seleccioná al menos una jurisdicción para el ámbito Provincial.")
+    )
+  } else if (identical(amb, "localizado")) {
+    validate(
+      need(length(jur) > 0, "Seleccioná al menos una jurisdicción para el ámbito Localizado.")
+    )
+  }
+
+  withProgress(message = "Calculando distribución muestral...", value = 0.2, {
+    df_base <- if (inherits(marco_censo_2022, "sf")) {
+      sf::st_drop_geometry(marco_censo_2022)
+    } else {
+      marco_censo_2022
+    }
+
+    # 1. Filtrar universo según ámbito
+    if (identical(amb, "provincial")) {
+      provs_match <- resolver_provincias(jur)
+      df_filtrado <- df_base[as.character(df_base$provincia) %in% provs_match, , drop = FALSE]
+    } else if (identical(amb, "localizado")) {
+      provs_match <- resolver_provincias(jur)
+      idx <- as.character(df_base$provincia) %in% provs_match
+      if (length(delim) > 0) {
+        idx <- idx & (as.character(df_base$cod_dpto_5) %in% as.character(delim))
+      }
+      df_filtrado <- df_base[idx, , drop = FALSE]
+    } else {
+      df_filtrado <- df_base
+    }
+
+    validate(
+      need(nrow(df_filtrado) > 0, "El filtro seleccionado no devolvió registros en el marco censal.")
+    )
+
+    incProgress(0.4, detail = "Agregando unidades territoriales...")
+
+    df_filtrado <- df_filtrado |>
+      mutate(
+        provincia_chr  = as.character(.data$provincia),
+        cod_dpto_5_chr = as.character(.data$cod_dpto_5),
+        depto_chr      = as.character(.data$depto_nombre),
+        codigo_chr     = as.character(.data$codigo)
+      )
+
+    # 2. Agregar por unidad territorial elegida
+    if (identical(uni, "radio")) {
+      resumen_uni <- df_filtrado |>
+        group_by(
+          id_unidad    = .data$codigo_chr,
+          cod_dpto_5   = .data$cod_dpto_5_chr,
+          provincia    = .data$provincia_chr,
+          depto_nombre = .data$depto_chr
+        ) |>
+        summarise(
+          unidad_label  = dplyr::first(.data$codigo_chr),
+          viv_total     = sum(.data$viv_total, na.rm = TRUE),
+          viv_part_ocup = sum(.data$viv_part_ocup, na.rm = TRUE),
+          pob_total     = sum(.data$pob_total, na.rm = TRUE),
+          pob_18_mas    = sum(.data$pob_18_mas, na.rm = TRUE),
+          .groups = "drop"
+        )
+    } else {
+      resumen_uni <- df_filtrado |>
+        group_by(
+          id_unidad    = .data$cod_dpto_5_chr,
+          cod_dpto_5   = .data$cod_dpto_5_chr,
+          provincia    = .data$provincia_chr,
+          depto_nombre = .data$depto_chr
+        ) |>
+        summarise(
+          unidad_label  = dplyr::first(.data$depto_chr),
+          viv_total     = sum(.data$viv_total, na.rm = TRUE),
+          viv_part_ocup = sum(.data$viv_part_ocup, na.rm = TRUE),
+          pob_total     = sum(.data$pob_total, na.rm = TRUE),
+          pob_18_mas    = sum(.data$pob_18_mas, na.rm = TRUE),
+          .groups = "drop"
+        )
+    }
+
+    incProgress(0.7, detail = "Asignando tamaño de muestra...")
+
+    n_unidades <- nrow(resumen_uni)
+    total_viv  <- sum(resumen_uni$viv_total, na.rm = TRUE)
+
+    # 3. Calcular asignación muestral según criterio
+    if (identical(crit, "igualitaria")) {
+      resumen_uni <- resumen_uni |>
+        mutate(
+          peso_muestral    = if (n_unidades > 0) 1 / n_unidades else 0,
+          muestra_exacta   = n_total * .data$peso_muestral,
+          muestra_asignada = round(.data$muestra_exacta)
+        )
+    } else {
+      resumen_uni <- resumen_uni |>
+        mutate(
+          peso_muestral    = if (total_viv > 0) .data$viv_total / total_viv else (1 / n_unidades),
+          muestra_exacta   = n_total * .data$peso_muestral,
+          muestra_asignada = round(.data$muestra_exacta)
+        )
+    }
+
+    incProgress(1)
+  })
+
+  list(
+    tabla        = resumen_uni |> arrange(dplyr::desc(.data$muestra_asignada), .data$unidad_label),
+    n_unidades   = n_unidades,
+    total_viv    = total_viv,
+    tam_muestra  = n_total,
+    ambito       = amb,
+    unidad       = uni,
+    criterio     = crit,
+    jurisdiccion = jur,
+    delimitacion = delim
+  )
+})
+
+
+output$estado_boton <- renderText({
+  estado_activo()
+})
+```
+
+
+
 ## Distribución espacial {width=50%}
 
-### Indicadores generales {height=115}
+### Indicadores generales {height=120}
+
 
 ```{r}
 tags$div(
   class = "indicadores",
-  style = "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;",
 
   tags$div(
     class = "indicador",
     tags$span("Unidades territoriales"),
-    tags$h3("—")
+    tags$h3(textOutput("kpi_unidades", inline = TRUE))
   ),
 
   tags$div(
     class = "indicador",
     tags$span("Total de viviendas"),
-    tags$h3("—")
+    tags$h3(textOutput("kpi_viviendas", inline = TRUE))
   ),
 
   tags$div(
     class = "indicador",
     tags$span("Tamaño de muestra"),
-    tags$h3("—")
+    tags$h3(textOutput("kpi_muestra", inline = TRUE))
   )
 )
 ```
 
-### Mapa de distribución muestral {height=680}
+
+```{r}
+#| context: server
+
+fmt_es <- function(x, dec = 0) {
+  formatC(x, format = "f", digits = dec, big.mark = ".", decimal.mark = ",")
+}
+
+muestra_activa <- reactiveVal(NULL)
+
+observeEvent(resultado_muestra(), {
+  muestra_activa(resultado_muestra())
+}, ignoreInit = TRUE)
+
+observeEvent(input$restablecer, {
+  muestra_activa(NULL)
+}, ignoreInit = TRUE)
+
+output$kpi_unidades <- renderText({
+  res <- muestra_activa()
+  if (is.null(res)) return("—")
+  fmt_es(res$n_unidades, dec = 0)
+})
+
+output$kpi_viviendas <- renderText({
+  res <- muestra_activa()
+  if (is.null(res)) return("—")
+  fmt_es(res$total_viv, dec = 0)
+})
+
+output$kpi_muestra <- renderText({
+  res <- muestra_activa()
+  if (is.null(res)) return("—")
+  fmt_es(res$tam_muestra, dec = 0)
+})
+```
+
+
+
+### Mapa de distribución muestral {height=720}
+
+```{r}
+#| context: server
+mapa_base_gm <- reactiveVal("OpenStreetMap")
+
+output$mapa_muestral <- renderLeaflet({
+  leaflet() %>%
+    addProviderTiles(mapa_base_gm()) %>%
+    setView(lng = -64, lat = -38, zoom = 4)
+})
+
+observeEvent(input$toggle_mapa_gm, {
+  nuevo_mapa <- if (mapa_base_gm() == "OpenStreetMap") {
+    "Esri.WorldGrayCanvas"
+  } else {
+    "OpenStreetMap"
+  }
+
+  mapa_base_gm(nuevo_mapa)
+
+  leafletProxy("mapa_muestral") %>%
+    clearTiles() %>%
+    addProviderTiles(nuevo_mapa)
+
+  updateActionButton(
+    session,
+    "toggle_mapa_gm",
+    icon = icon(if (nuevo_mapa == "OpenStreetMap") "moon" else "sun")
+  )
+})
+```
+
 
 ```{r}
 tags$div(
   class = "mapa-placeholder",
-  style = "min-height: 680px; height: 100%;",
+  style = "position: relative; min-height: 680px; height: 100%; width: 100%; padding: 0; overflow: hidden;",
 
-  icon("map", class = "fa-3x"),
+  # Buscador fijo arriba a la derecha (dentro del mapa)
+  absolutePanel(
+      top = 12,
+      right = 14,
+      width = 165,
+      style = "
+        z-index: 1000;
+        background: transparent;
+        padding: 0;
+        border: none;
+        box-shadow: none;",
+      textInput(
+        inputId = "buscar_geo_gm",
+        label = NULL,
+        placeholder = "Buscar",
+        width = "100%")
+    ),
 
-  tags$h4("Mapa de distribución muestral"),
+  leafletOutput("mapa_muestral", width = "100%", height = "680px"),
 
-  tags$p(
-    "Visualización espacial de las unidades territoriales seleccionadas"
+  # Botón para cambiar mapa base abajo a la izquierda
+  absolutePanel(
+    bottom = 14,
+    left = 14,
+    style = "z-index: 1000; background: transparent; padding: 0;",
+    actionButton(
+      "toggle_mapa_gm",
+      label = NULL,
+      icon = icon("moon"),
+      title = "Cambiar mapa base",
+      style = "
+        border: none;
+        background: rgba(255, 255, 255, 0.92);
+        border-radius: 50%;
+        width: 34px;
+        height: 34px;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+        font-size: 15px;
+        color: #203A58;"
+    )
   )
 )
 ```
 
-## Resultados de la distribución {width=25%}
 
-### Síntesis de resultados
+
+
+## Resultados de la distribución {width=30%}
+
+### Síntesis de resultados {height=220}
+
 
 ```{r}
-tags$div(
-  class = "resumen-placeholder",
+#| context: server
 
-  tags$span("Tamaño total de la muestra"),
+etiquetas_cuotas_gm <- c(
+  nivel_socio = "nivel socioeconómico",
+  densidad    = "densidad poblacional",
+  sexo        = "sexo",
+  edad        = "edad"
+)
 
-  tags$h3("—"),
+describir_universo_gm <- function(res) {
+  if (identical(res$ambito, "nacional")) {
+    return("en el ámbito nacional")
+  }
+  if (length(res$jurisdiccion) == 0) {
+    return("en la jurisdicción seleccionada")
+  }
+  jur_txt <- paste(res$jurisdiccion, collapse = ", ")
+  if (identical(res$ambito, "localizado") && length(res$delimitacion) > 0) {
+    return(paste0("en ", length(res$delimitacion), " área(s) localizada(s) de ", jur_txt))
+  }
+  paste0("en ", jur_txt)
+}
 
-  tags$p("Resumen de la asignación territorial")
+describir_unidades_gm <- function(res) {
+  n_u <- as.numeric(res$n_unidades %||% 0)
+  if (identical(res$unidad, "radio")) {
+    return(paste0(fmt_es(n_u, dec = 0), if (n_u == 1) " radio censal" else " radios censales"))
+  }
+
+  jur <- res$jurisdiccion
+  if (length(jur) == 1 && identical(jur, "CABA")) {
+    return(paste0(fmt_es(n_u, dec = 0), if (n_u == 1) " comuna" else " comunas"))
+  }
+  if (length(jur) == 1 && identical(jur, "Buenos Aires")) {
+    return(paste0(fmt_es(n_u, dec = 0), if (n_u == 1) " partido" else " partidos"))
+  }
+  if (length(jur) == 1) {
+    return(paste0(fmt_es(n_u, dec = 0), if (n_u == 1) " departamento" else " departamentos"))
+  }
+  paste0(fmt_es(n_u, dec = 0), if (n_u == 1) " unidad territorial" else " unidades territoriales")
+}
+
+calcular_metricas_sintesis_gm <- function(res) {
+  n_eff <- max(as.numeric(res$tam_muestra %||% 0), 1)
+  viv_ref <- max(as.numeric(res$total_viv %||% 0), 1)
+
+  moe_pct <- (1.96 * 0.5 / sqrt(n_eff)) * 100
+  relacion_1_en <- round(viv_ref / n_eff)
+
+  n_u <- as.numeric(res$n_unidades %||% 0)
+  u_cubiertas <- if (!is.null(res$tabla) && "muestra_asignada" %in% names(res$tabla)) {
+    sum(as.numeric(res$tabla$muestra_asignada) > 0, na.rm = TRUE)
+  } else {
+    0
+  }
+  cobertura_pct <- if (n_u > 0) (u_cubiertas / n_u) * 100 else 0
+
+  list(
+    moe       = paste0("±", fmt_es(moe_pct, dec = 2), "%"),
+    relacion  = paste0("1 cada ", fmt_es(relacion_1_en, dec = 0)),
+    cobertura = paste0(fmt_es(cobertura_pct, dec = 1), "%")
+  )
+}
+
+construir_parrafo_sintesis_gm <- function(res) {
+  activas <- cuotas_activas_gm()
+  cuotas_sel <- etiquetas_cuotas_gm[names(activas)[activas]]
+
+  texto_criterio <- if (identical(res$criterio, "igualitaria")) {
+    "asignación igualitaria"
+  } else {
+    "asignación proporcional a viviendas"
+  }
+
+  texto_cuotas <- if (length(cuotas_sel) > 0) {
+    paste0(" y cuotas de ", paste(cuotas_sel, collapse = ", "))
+  } else {
+    " sin cuotas activas"
+  }
+
+  paste0(
+    "Muestra de ", fmt_es(res$tam_muestra, dec = 0), " casos ",
+    describir_universo_gm(res), " (",
+    describir_unidades_gm(res), " y ",
+    fmt_es(res$total_viv, dec = 0), " viviendas) con ",
+    texto_criterio, texto_cuotas, "."
+  )
+}
+
+armar_tarjeta_resumen_gm <- function(texto_sintesis, moe = "—", relacion = "—", cobertura = "—") {
+  tags$div(
+    class = "gm-resumen-box",
+    style = "display: flex; flex-direction: column; justify-content: space-between; gap: 0.45rem; height: 100%; padding: 0.25rem 0.35rem; background-color: #FFFFFF;",
+
+    tags$div(
+      class = "gm-resumen-top",
+      style = "display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding-bottom: 0.4rem; border-bottom: 1px solid #E6ECF0;",
+      tags$h4(
+        class = "gm-resumen-titulo",
+        style = "margin: 0; font-size: 1.05rem; font-weight: 700; color: #203A58; line-height: 1.2;",
+        "Resumen de la asignación territorial"
+      ),
+      downloadButton(
+        outputId = "descargar_informe_gm",
+        label = "Descargar",
+        icon = icon("download"),
+        class = "btn btn-primary btn-sm",
+        style = "white-space: nowrap; font-size: 0.78rem; padding: 0.25rem 0.6rem; background-color: #203A58; border-color: #203A58; color: #FFFFFF; opacity: 1;"
+      )
+    ),
+
+    tags$p(
+      class = "gm-resumen-texto",
+      style = "margin: 0; padding: 0.15rem 0 0.35rem 0; font-size: 0.8rem; line-height: 1.38; color: #263746; background-color: transparent; border: none; border-bottom: 1px solid #E6ECF0;",
+      texto_sintesis
+    ),
+
+    tags$div(
+      class = "gm-metricas-grid",
+      style = "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; padding-top: 0.15rem;",
+      tags$div(
+        class = "gm-metrica-item",
+        style = "text-align: center; padding: 0.15rem 0.25rem;",
+        tags$span(
+          class = "gm-metrica-label",
+          style = "display: block; font-size: 0.72rem; color: #5C6F7E; margin-bottom: 0.1rem;",
+          "Margen de error"
+        ),
+        tags$span(
+          class = "gm-metrica-valor",
+          style = "display: block; font-size: 0.92rem; font-weight: 700; color: #203A58; line-height: 1.2;",
+          moe
+        )
+      ),
+      tags$div(
+        class = "gm-metrica-item",
+        style = "text-align: center; padding: 0.15rem 0.25rem;",
+        tags$span(
+          class = "gm-metrica-label",
+          style = "display: block; font-size: 0.72rem; color: #5C6F7E; margin-bottom: 0.1rem;",
+          "Relación"
+        ),
+        tags$span(
+          class = "gm-metrica-valor",
+          style = "display: block; font-size: 0.92rem; font-weight: 700; color: #203A58; line-height: 1.2;",
+          relacion
+        )
+      ),
+      tags$div(
+        class = "gm-metrica-item",
+        style = "text-align: center; padding: 0.15rem 0.25rem;",
+        tags$span(
+          class = "gm-metrica-label",
+          style = "display: block; font-size: 0.72rem; color: #5C6F7E; margin-bottom: 0.1rem;",
+          "Cobertura territorial"
+        ),
+        tags$span(
+          class = "gm-metrica-valor",
+          style = "display: block; font-size: 0.92rem; font-weight: 700; color: #203A58; line-height: 1.2;",
+          cobertura
+        )
+      )
+    )
+  )
+}
+
+output$ui_sintesis_resultados <- renderUI({
+  res <- muestra_activa()
+
+  if (is.null(res)) {
+    return(
+      armar_tarjeta_resumen_gm(
+        texto_sintesis = ""
+      )
+    )
+  }
+
+  metricas <- calcular_metricas_sintesis_gm(res)
+
+  armar_tarjeta_resumen_gm(
+    texto_sintesis = construir_parrafo_sintesis_gm(res),
+    moe = metricas$moe,
+    relacion = metricas$relacion,
+    cobertura = metricas$cobertura
+  )
+})
+
+capturar_mapa_widget_gm <- function(ruta_png) {
+  if (requireNamespace("mapview", quietly = TRUE) &&
+      requireNamespace("webshot2", quietly = TRUE) &&
+      exists("mapa_base_gm")) {
+    tryCatch({
+      m <- leaflet::leaflet() |>
+        leaflet::addProviderTiles(mapa_base_gm()) |>
+        leaflet::setView(lng = -64, lat = -38, zoom = 4)
+      mapview::mapshot(
+        m,
+        file = ruta_png,
+        remove_controls = c("zoomControl", "layersControl", "homeButton")
+      )
+      return(file.exists(ruta_png))
+    }, error = function(e) FALSE)
+  }
+  FALSE
+}
+
+armar_df_estratos_gm <- function(res, activas = cuotas_activas_gm()) {
+  cols_activas <- names(activas)[activas]
+  if (length(cols_activas) == 0 && !("estrato" %in% names(res$tabla))) {
+    return(NULL)
+  }
+
+  df_base <- if (exists("marco_censo_2022")) {
+    if (inherits(marco_censo_2022, "sf")) {
+      sf::st_drop_geometry(marco_censo_2022)
+    } else {
+      marco_censo_2022
+    }
+  } else {
+    NULL
+  }
+
+  if (!is.null(df_base)) {
+    if (identical(res$ambito, "provincial") && length(res$jurisdiccion) > 0) {
+      provs_match <- resolver_provincias(res$jurisdiccion)
+      df_base <- df_base[as.character(df_base$provincia) %in% provs_match, , drop = FALSE]
+    } else if (identical(res$ambito, "localizado") && length(res$jurisdiccion) > 0) {
+      provs_match <- resolver_provincias(res$jurisdiccion)
+      idx <- as.character(df_base$provincia) %in% provs_match
+      if (length(res$delimitacion) > 0) {
+        idx <- idx & (as.character(df_base$cod_dpto_5) %in% as.character(res$delimitacion))
+      }
+      df_base <- df_base[idx, , drop = FALSE]
+    }
+  }
+
+  if ("estrato" %in% names(res$tabla)) {
+    df_est <- res$tabla |>
+      dplyr::group_by(estrato = as.character(.data$estrato)) |>
+      dplyr::summarise(
+        muestra_asignada = sum(.data$muestra_asignada, na.rm = TRUE),
+        viv_total = sum(.data$viv_total, na.rm = TRUE),
+        .groups = "drop"
+      )
+  } else {
+    listas_cuota <- lapply(cols_activas, function(c_name) {
+      if (!is.null(df_base) && c_name %in% names(df_base)) {
+        vals <- stats::na.omit(unique(as.character(df_base[[c_name]])))
+        vals <- vals[nzchar(trimws(vals))]
+        if (length(vals) > 0) return(vals)
+      }
+      switch(
+        c_name,
+        sexo        = c("Mujer", "Varón"),
+        edad        = c("18 a 29 años", "30 a 49 años", "50 años y más"),
+        densidad    = c("Alta densidad", "Media densidad", "Baja densidad"),
+        nivel_socio = c("Alto / Medio-alto", "Medio", "Bajo"),
+        c("Categoría 1", "Categoría 2")
+      )
+    })
+    names(listas_cuota) <- cols_activas
+
+    grilla <- do.call(expand.grid, c(listas_cuota, list(stringsAsFactors = FALSE)))
+
+    if (!is.null(df_base) && all(cols_activas %in% names(df_base))) {
+      peso_col <- if ("pob_18_mas" %in% names(df_base)) {
+        "pob_18_mas"
+      } else if ("pob_total" %in% names(df_base)) {
+        "pob_total"
+      } else {
+        "viv_total"
+      }
+
+      df_tmp <- df_base
+      for (nm in cols_activas) {
+        df_tmp[[nm]] <- as.character(df_tmp[[nm]])
+      }
+
+      agregado_real <- df_tmp |>
+        dplyr::filter(dplyr::if_all(dplyr::all_of(cols_activas), ~ !is.na(.x) & nzchar(trimws(.x)))) |>
+        dplyr::group_by(dplyr::across(dplyr::all_of(cols_activas))) |>
+        dplyr::summarise(
+          peso_base = sum(.data[[peso_col]], na.rm = TRUE),
+          viv_total = sum(.data$viv_total, na.rm = TRUE),
+          .groups = "drop"
+        )
+
+      if (nrow(agregado_real) > 0 && sum(agregado_real$peso_base, na.rm = TRUE) > 0) {
+        grilla <- as.data.frame(agregado_real, stringsAsFactors = FALSE)
+      } else {
+        grilla$peso_base <- 1
+        grilla$viv_total <- res$total_viv / nrow(grilla)
+      }
+    } else {
+      grilla$peso_base <- 1
+      grilla$viv_total <- res$total_viv / nrow(grilla)
+    }
+
+    etiquetas_estrato <- if (length(cols_activas) == 1L) {
+      as.character(grilla[[cols_activas[1L]]])
+    } else {
+      do.call(paste, c(grilla[cols_activas], list(sep = " · ")))
+    }
+
+    suma_pesos <- sum(grilla$peso_base, na.rm = TRUE)
+    n_muestra <- res$tam_muestra
+
+    df_est <- data.frame(
+      estrato = etiquetas_estrato,
+      viv_total = as.numeric(grilla$viv_total),
+      muestra_asignada = round(
+        n_muestra * if (suma_pesos > 0) as.numeric(grilla$peso_base) / suma_pesos else (1 / nrow(grilla))
+      ),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  df_est <- df_est |>
+    dplyr::arrange(dplyr::desc(.data$muestra_asignada), .data$estrato)
+
+  total_n <- sum(df_est$muestra_asignada, na.rm = TRUE)
+  total_viv <- sum(df_est$viv_total, na.rm = TRUE)
+
+  df_est |>
+    dplyr::transmute(
+      `Estrato` = .data$estrato,
+      `Viviendas` = fmt_es(.data$viv_total, dec = 0),
+      `Peso (%)` = paste0(
+        fmt_es(if (total_n > 0) (.data$muestra_asignada / total_n) * 100 else 0, dec = 1),
+        "%"
+      ),
+      `Muestra asignada` = fmt_es(.data$muestra_asignada, dec = 0)
+    ) |>
+    dplyr::bind_rows(
+      data.frame(
+        `Estrato` = "Total",
+        `Viviendas` = fmt_es(total_viv, dec = 0),
+        `Peso (%)` = paste0(fmt_es(if (total_n > 0) 100 else 0, dec = 1), "%"),
+        `Muestra asignada` = fmt_es(total_n, dec = 0),
+        check.names = FALSE,
+        stringsAsFactors = FALSE
+      )
+    )
+}
+
+output$descargar_informe_gm <- downloadHandler(
+  filename = function() {
+    paste0("informe_geomuestral_", Sys.Date(), ".docx")
+  },
+  content = function(file) {
+    res <- muestra_activa()
+    if (is.null(res) || is.null(res$tabla) || nrow(res$tabla) == 0) {
+      showNotification(
+        "Primero hacé clic en 'Calcular muestra' para generar el informe.",
+        type = "warning"
+      )
+      return(invisible(NULL))
+    }
+
+    metricas <- calcular_metricas_sintesis_gm(res)
+    parrafo <- construir_parrafo_sintesis_gm(res)
+    tabla_est_docx <- armar_df_estratos_gm(res)
+    fuente_tabla_txt <- "Fuente: GeoMuestral a partir de INDEC — Censo Nacional 2022 (datos.gob.ar) y catálogos territoriales GeoRef AR (IGN / INDEC)."
+
+    tabla_terr_docx <- res$tabla |>
+      dplyr::arrange(
+        dplyr::desc(.data$muestra_asignada),
+        dplyr::desc(.data$viv_total),
+        .data$unidad_label
+      ) |>
+      dplyr::transmute(
+        `Unidad territorial` = dplyr::case_when(
+          identical(res$unidad, "radio") ~ paste0(.data$unidad_label, " — ", .data$depto_nombre, " (", .data$provincia, ")"),
+          length(res$jurisdiccion) != 1 || !identical(res$ambito, "provincial") ~ paste0(.data$unidad_label, " (", .data$provincia, ")"),
+          TRUE ~ .data$unidad_label
+        ),
+        `Viviendas` = fmt_es(.data$viv_total, dec = 0),
+        `Peso (%)` = paste0(fmt_es(.data$peso_muestral * 100, dec = 1), "%"),
+        `Muestra asignada` = fmt_es(.data$muestra_asignada, dec = 0)
+      ) |>
+      dplyr::bind_rows(
+        data.frame(
+          `Unidad territorial` = "Total",
+          `Viviendas` = fmt_es(sum(res$tabla$viv_total, na.rm = TRUE), dec = 0),
+          `Peso (%)` = paste0(fmt_es(sum(res$tabla$peso_muestral, na.rm = TRUE) * 100, dec = 1), "%"),
+          `Muestra asignada` = fmt_es(sum(res$tabla$muestra_asignada, na.rm = TRUE), dec = 0),
+          check.names = FALSE,
+          stringsAsFactors = FALSE
+        )
+      )
+
+    tabla_terr_docx[] <- lapply(tabla_terr_docx, function(col) {
+      col <- as.character(col)
+      col[is.na(col)] <- ""
+      col
+    })
+
+    if (!is.null(tabla_est_docx)) {
+      tabla_est_docx[] <- lapply(tabla_est_docx, function(col) {
+        col <- as.character(col)
+        col[is.na(col)] <- ""
+        col
+      })
+    }
+
+    generado_ok <- FALSE
+
+    if (requireNamespace("officer", quietly = TRUE)) {
+      tmp_docx <- file.path(tempdir(), paste0("gm_reporte_", as.integer(Sys.time()), ".docx"))
+
+      generado_ok <- tryCatch({
+        doc <- officer::read_docx()
+        doc <- officer::body_add_par(doc, "GeoMuestral — Informe de Asignación Muestral", style = "heading 1")
+        doc <- officer::body_add_par(doc, paste0("Fecha de generación: ", Sys.Date()), style = "Normal")
+        doc <- officer::body_add_par(doc, "", style = "Normal")
+
+        doc <- officer::body_add_par(doc, "Resumen de la asignación territorial", style = "heading 2")
+        doc <- officer::body_add_par(doc, as.character(parrafo)[1], style = "Normal")
+        doc <- officer::body_add_par(
+          doc,
+          paste0(
+            "Margen de error: ", metricas$moe,
+            "  |  Relación: ", metricas$relacion,
+            "  |  Cobertura de unidades: ", metricas$cobertura
+          ),
+          style = "Normal"
+        )
+
+        if (!is.null(tabla_est_docx) && nrow(tabla_est_docx) > 0) {
+          doc <- officer::body_add_par(doc, "", style = "Normal")
+          doc <- officer::body_add_par(doc, "Distribución por estrato / cuotas", style = "heading 2")
+          doc <- officer::body_add_table(doc, value = tabla_est_docx, style = "table_template")
+          doc <- officer::body_add_par(doc, fuente_tabla_txt, style = "Normal")
+        }
+
+        if (nrow(tabla_terr_docx) > 0) {
+          doc <- officer::body_add_par(doc, "", style = "Normal")
+          doc <- officer::body_add_par(doc, "Detalle territorial", style = "heading 2")
+          doc <- officer::body_add_table(doc, value = tabla_terr_docx, style = "table_template")
+          doc <- officer::body_add_par(doc, fuente_tabla_txt, style = "Normal")
+        }
+
+        print(doc, target = tmp_docx)
+        file.exists(tmp_docx) && file.info(tmp_docx)$size > 0 && file.copy(tmp_docx, file, overwrite = TRUE)
+      }, error = function(e) {
+        message("Error al generar DOCX en GeoMuestral: ", conditionMessage(e))
+        FALSE
+      })
+    }
+
+    if (!isTRUE(generado_ok)) {
+      partes_txt <- c(
+        "GEOMUESTRAL — INFORME DE ASIGNACIÓN MUESTRAL",
+        paste0("Fecha: ", Sys.Date()),
+        "",
+        as.character(parrafo)[1],
+        "",
+        paste0("Margen de error: ", metricas$moe),
+        paste0("Relación: ", metricas$relacion),
+        paste0("Cobertura de unidades: ", metricas$cobertura),
+        ""
+      )
+      if (!is.null(tabla_est_docx)) {
+        partes_txt <- c(
+          partes_txt,
+          "DISTRIBUCIÓN POR ESTRATO / CUOTAS",
+          paste(utils::capture.output(print(tabla_est_docx, row.names = FALSE)), collapse = "\n"),
+          fuente_tabla_txt,
+          ""
+        )
+      }
+      partes_txt <- c(
+        partes_txt,
+        "DETALLE TERRITORIAL",
+        paste(utils::capture.output(print(tabla_terr_docx, row.names = FALSE)), collapse = "\n"),
+        fuente_tabla_txt
+      )
+      writeLines(partes_txt, con = file, useBytes = TRUE)
+    }
+  }
 )
 ```
 
-### Gráfico de asignación
 
 ```{r}
-tags$div(
-  class = "grafico-placeholder",
-
-  icon("bar-chart", class = "fa-2x"),
-
-  tags$p("Distribución de casos por estrato")
-)
+uiOutput("ui_sintesis_resultados")
 ```
 
-### Detalle territorial
+
+
+### Gráfico de asignación {height=250}
 
 ```{r}
-tags$div(
-  class = "tabla-placeholder",
+#| context: server
 
-  icon("table", class = "fa-2x"),
+cuotas_activas_gm <- reactive({
+  c(
+    nivel_socio = isTRUE(input$nivel_socio),
+    densidad    = isTRUE(input$densidad),
+    sexo        = isTRUE(input$sexo),
+    edad        = isTRUE(input$edad)
+  )
+})
 
-  tags$p("Distribución de viviendas y casos por unidad territorial")
-)
+output$ui_tabla_estratos <- renderUI({
+  res <- muestra_activa()
+
+  if (is.null(res) || nrow(res$tabla) == 0) {
+    return(
+      tags$div(
+        class = "gm-mensaje-vacio",
+        style = "display: inline-flex; align-items: center; gap: 0.45rem; color: #7A8A96;",
+        icon("table"),
+        tags$span("Distribución de casos por estrato")
+      )
+    )
+  }
+
+  activas <- cuotas_activas_gm()
+  if (!any(activas)) {
+    return(NULL)
+  }
+
+  DT::DTOutput("tabla_estratos")
+})
+
+output$tabla_estratos <- DT::renderDT({
+  res <- muestra_activa()
+  req(!is.null(res), nrow(res$tabla) > 0)
+
+  activas <- cuotas_activas_gm()
+  cols_activas <- names(activas)[activas]
+  req(length(cols_activas) > 0)
+
+  df_base <- if (inherits(marco_censo_2022, "sf")) {
+    sf::st_drop_geometry(marco_censo_2022)
+  } else {
+    marco_censo_2022
+  }
+
+  if (identical(res$ambito, "provincial") && length(res$jurisdiccion) > 0) {
+    provs_match <- resolver_provincias(res$jurisdiccion)
+    df_base <- df_base[as.character(df_base$provincia) %in% provs_match, , drop = FALSE]
+  } else if (identical(res$ambito, "localizado") && length(res$jurisdiccion) > 0) {
+    provs_match <- resolver_provincias(res$jurisdiccion)
+    idx <- as.character(df_base$provincia) %in% provs_match
+    if (length(res$delimitacion) > 0) {
+      idx <- idx & (as.character(df_base$cod_dpto_5) %in% as.character(res$delimitacion))
+    }
+    df_base <- df_base[idx, , drop = FALSE]
+  }
+
+  if ("estrato" %in% names(res$tabla)) {
+    df_est <- res$tabla |>
+      dplyr::group_by(estrato = as.character(.data$estrato)) |>
+      dplyr::summarise(
+        muestra_asignada = sum(.data$muestra_asignada, na.rm = TRUE),
+        viv_total = sum(.data$viv_total, na.rm = TRUE),
+        .groups = "drop"
+      )
+  } else {
+    listas_cuota <- lapply(cols_activas, function(c_name) {
+      if (c_name %in% names(df_base)) {
+        vals <- stats::na.omit(unique(as.character(df_base[[c_name]])))
+        vals <- vals[nzchar(trimws(vals))]
+        if (length(vals) > 0) return(vals)
+      }
+      switch(
+        c_name,
+        sexo        = c("Mujer", "Varón"),
+        edad        = c("18 a 29 años", "30 a 49 años", "50 años y más"),
+        densidad    = c("Alta densidad", "Media densidad", "Baja densidad"),
+        nivel_socio = c("Alto / Medio-alto", "Medio", "Bajo"),
+        c("Categoría 1", "Categoría 2")
+      )
+    })
+    names(listas_cuota) <- cols_activas
+
+    grilla <- do.call(expand.grid, c(listas_cuota, list(stringsAsFactors = FALSE)))
+
+    if (all(cols_activas %in% names(df_base))) {
+      peso_col <- if ("pob_18_mas" %in% names(df_base)) {
+        "pob_18_mas"
+      } else if ("pob_total" %in% names(df_base)) {
+        "pob_total"
+      } else {
+        "viv_total"
+      }
+
+      df_tmp <- df_base
+      for (nm in cols_activas) {
+        df_tmp[[nm]] <- as.character(df_tmp[[nm]])
+      }
+
+      agregado_real <- df_tmp |>
+        dplyr::filter(dplyr::if_all(dplyr::all_of(cols_activas), ~ !is.na(.x) & nzchar(trimws(.x)))) |>
+        dplyr::group_by(dplyr::across(dplyr::all_of(cols_activas))) |>
+        dplyr::summarise(
+          peso_base = sum(.data[[peso_col]], na.rm = TRUE),
+          viv_total = sum(.data$viv_total, na.rm = TRUE),
+          .groups = "drop"
+        )
+
+      if (nrow(agregado_real) > 0 && sum(agregado_real$peso_base, na.rm = TRUE) > 0) {
+        grilla <- as.data.frame(agregado_real, stringsAsFactors = FALSE)
+      } else {
+        grilla$peso_base <- 1
+        grilla$viv_total <- res$total_viv / nrow(grilla)
+      }
+    } else {
+      grilla$peso_base <- 1
+      grilla$viv_total <- res$total_viv / nrow(grilla)
+    }
+
+    etiquetas_estrato <- if (length(cols_activas) == 1L) {
+      as.character(grilla[[cols_activas[1L]]])
+    } else {
+      do.call(paste, c(grilla[cols_activas], list(sep = " · ")))
+    }
+
+    suma_pesos <- sum(grilla$peso_base, na.rm = TRUE)
+    n_muestra <- res$tam_muestra
+
+    df_est <- data.frame(
+      estrato = etiquetas_estrato,
+      viv_total = as.numeric(grilla$viv_total),
+      muestra_asignada = round(
+        n_muestra * if (suma_pesos > 0) as.numeric(grilla$peso_base) / suma_pesos else (1 / nrow(grilla))
+      ),
+      stringsAsFactors = FALSE
+    )
+  }
+
+  df_est <- df_est |>
+    dplyr::arrange(dplyr::desc(.data$muestra_asignada), .data$estrato)
+
+  total_n <- sum(df_est$muestra_asignada, na.rm = TRUE)
+  total_viv <- sum(df_est$viv_total, na.rm = TRUE)
+
+  df_show <- df_est |>
+    dplyr::transmute(
+      `Estrato` = .data$estrato,
+      `Viviendas` = fmt_es(.data$viv_total, dec = 0),
+      `Peso (%)` = paste0(
+        fmt_es(if (total_n > 0) (.data$muestra_asignada / total_n) * 100 else 0, dec = 1),
+        "%"
+      ),
+      `Muestra asignada` = fmt_es(.data$muestra_asignada, dec = 0)
+    )
+
+  fila_total <- data.frame(
+    `Estrato` = "Total",
+    `Viviendas` = fmt_es(total_viv, dec = 0),
+    `Peso (%)` = paste0(fmt_es(if (total_n > 0) 100 else 0, dec = 1), "%"),
+    `Muestra asignada` = fmt_es(total_n, dec = 0),
+    check.names = FALSE,
+    stringsAsFactors = FALSE
+  )
+
+  armar_dt_gm(
+    df = df_show,
+    cols_derecha = c("Viviendas", "Peso (%)", "Muestra asignada"),
+    fila_total = fila_total,
+    scroll_y = "230px"
+  )
+})
 ```
+
+
+```{r}
+uiOutput("ui_tabla_estratos")
+```
+
+
+### Detalle territorial{height=360}
+
+```{r}
+#| context: server
+
+output$ui_detalle_territorial <- renderUI({
+  res <- muestra_activa()
+
+  if (is.null(res) || nrow(res$tabla) == 0) {
+    return(
+      tags$div(
+      class = "gm-mensaje-vacio",
+      style = "display: inline-flex; align-items: center; gap: 0.45rem; color: #7A8A96;",
+      icon("table"),
+      tags$span("Distribución de viviendas y casos por unidad territorial")
+    )
+    )
+  }
+
+  DT::DTOutput("tabla_territorial")
+})
+
+output$tabla_territorial <- DT::renderDT({
+  res <- muestra_activa()
+  req(!is.null(res), nrow(res$tabla) > 0)
+
+  tabla_ordenada <- res$tabla |>
+    dplyr::arrange(
+      dplyr::desc(.data$muestra_asignada),
+      dplyr::desc(.data$viv_total),
+      .data$unidad_label
+    )
+
+  df_show <- tabla_ordenada |>
+    dplyr::transmute(
+      `Unidad territorial` = dplyr::case_when(
+        identical(res$unidad, "radio") ~ paste0(.data$unidad_label, " — ", .data$depto_nombre, " (", .data$provincia, ")"),
+        length(res$jurisdiccion) != 1 || !identical(res$ambito, "provincial") ~ paste0(.data$unidad_label, " (", .data$provincia, ")"),
+        TRUE ~ .data$unidad_label
+      ),
+      `Viviendas` = fmt_es(.data$viv_total, dec = 0),
+      `Peso (%)` = paste0(fmt_es(.data$peso_muestral * 100, dec = 1), "%"),
+      `Muestra asignada` = fmt_es(.data$muestra_asignada, dec = 0)
+    )
+
+  fila_total <- data.frame(
+    `Unidad territorial` = "Total",
+    `Viviendas` = fmt_es(sum(tabla_ordenada$viv_total, na.rm = TRUE), dec = 0),
+    `Peso (%)` = paste0(fmt_es(sum(tabla_ordenada$peso_muestral, na.rm = TRUE) * 100, dec = 1), "%"),
+    `Muestra asignada` = fmt_es(sum(tabla_ordenada$muestra_asignada, na.rm = TRUE), dec = 0),
+    check.names = FALSE,
+    stringsAsFactors = FALSE
+  )
+
+ armar_dt_gm(
+    df = df_show,
+    cols_derecha = c("Viviendas", "Peso (%)", "Muestra asignada"),
+    fila_total = fila_total,
+    scroll_y = "330px"
+  )
+})
+```
+
+
+```{r}
+uiOutput("ui_detalle_territorial")
+```
+
 
 
 

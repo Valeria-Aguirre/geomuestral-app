@@ -231,26 +231,37 @@ h1, h2, h3, h4 {
 
 
 
+/* Ámbito geográfico */
 
-
-
-/* =====================================================
-   PANEL LATERAL - CONFIGURACIÓN MUESTRAL
-   ===================================================== */
-
-/* Tarjetas de la primera columna (filtros) */
-.dashboard-column:first-child .card {
-  background-color: #F1F5F7 !important;
-  border: 1px solid #D5E0E6 !important;
-  box-shadow: 0 2px 5px rgba(32, 58, 88, 0.05);
+#ambito {
+  display: flex;
+  width: 100%;
+  gap: 6px;
 }
 
-/* Encabezados */
-.dashboard-column:first-child .card-header {
-  background-color: #F1F5F7 !important;
+#ambito .btn {
+  flex: 1;
+  white-space: nowrap;
+  padding: 10px 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-radius: 7px !important;
 }
 
-/* Contenido */
-.dashboard-column:first-child .card-body {
-  background-color: #F1F5F7 !important;
+#ambito .btn-default {
+  background-color: white;
+  border-color: var(--gm-border);
+  color: var(--gm-primary);
 }
+
+#ambito .btn-primary {
+  background-color: var(--gm-primary);
+  border-color: var(--gm-primary);
+  color: white;
+}
+
+
+
+
+
+

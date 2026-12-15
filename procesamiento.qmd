@@ -11,32 +11,520 @@ library(readxl)
 library(dplyr)
 library(stringr)
 library(lubridate)
+library(readr)
+library(writexl)
+library(purrr)
+```
 
+## Descargar los catalogos territoriales desde GeoRef AR.
+
+```{r}
+# # Descarga de catálogos territoriales desde la API v2.0 de Georef AR (en CSV).
+# 
+# # 1. Provincias y CABA 
+# provincias_geo <- read_csv(
+#   "https://apis.datos.gob.ar/georef/api/v2.0/provincias.csv",
+#   show_col_types = FALSE
+# )
+# 
+# # 2. Departamentos (resto del país) y partidos (Provincia de Buenos Aires)
+# departamentos_geo <- read_csv(
+#   "https://apis.datos.gob.ar/georef/api/v2.0/departamentos.csv",
+#   show_col_types = FALSE
+# )
+# 
+# # 3. Localidades censales: útiles para alinear unidades estadísticas / censales
+# localidades_censales_geo <- read_csv(
+#   "https://apis.datos.gob.ar/georef/api/v2.0/localidades-censales.csv",
+#   show_col_types = FALSE
+# )
+# 
+# # 4. Localidades: catálogo más amplio de localidades / entidades locales
+# localidades_geo <- read_csv(
+#   "https://apis.datos.gob.ar/georef/api/v2.0/localidades.csv",
+#   show_col_types = FALSE
+# )
+# 
+# # 5. Municipios consultados vía query string en CSV
+# municipios_geo <- read_csv(
+#   "https://apis.datos.gob.ar/georef/api/v2.0/municipios?formato=csv&max=5000",
+#   show_col_types = FALSE
+# )
+# 
+# # 6. Gobiernos locales: referencia institucional/administrativa local
+# gobiernos_locales_geo <- read_csv(
+#   "https://apis.datos.gob.ar/georef/api/v2.0/gobiernos-locales.csv",
+#   show_col_types = FALSE
+# )
+```
+
+**Definición de las unidades territoriales:**
+
+**Provincia (provincias_geo):** son las 23 provincias más CABA. Es el primer nivel jurisdiccional.
+
+**Departamento / Partido (departamentos_geo):** es la subdivisión de segundo nivel de cada provincia. En casi todo el país se llama departamento, y en la provincia de Buenos Aires se llama partido. Suele ser una base súper sólida para cruces estadísticos porque los códigos están bien consolidados.
+
+**Municipio / Gobierno local (municipios_geo / gobiernos_locales_geo):** responden a la organización de gobierno/gestión local. No siempre coinciden 1 a 1 con los departamentos o partidos (por ejemplo, un partido bonaerense o un departamento puede tener una lógica distinta o haber varias figuras de gobierno local).
+
+**Localidad censal (localidades_censales_geo):** es una unidad definida con criterio estadístico/censal (del INDEC). Agrupa manzanas/viviendas con continuidad urbana o criterio censal para poder asignar códigos únicos y medir población/hogares sin ambigüedades.
+
+**Localidad (localidades_geo):** es un catálogo más amplio de nombres/asentamientos o referencias locales. Puede incluir lugares más chicos, parajes, barrios o denominaciones habituales que no necesariamente equivalen a una "localidad censal" tal como figura en los cuadros de población.
+
+# Guardar bases territoriales
+
+```{r}
+# bases_geo <- list(
+#   provincias_geo           = provincias_geo,
+#   departamentos_geo        = departamentos_geo,
+#   localidades_censales_geo = localidades_censales_geo,
+#   localidades_geo          = localidades_geo,
+#   municipios_geo           = municipios_geo,
+#   gobiernos_locales_geo    = gobiernos_locales_geo,
+#   municipios_alt           = municipios_alt
+# )
+# 
+# for (nombre in names(bases_geo)) {
+#   write_xlsx(
+#     bases_geo[[nombre]],
+#     path = file.path("Datos", paste0(nombre, ".xlsx"))
+#   )
+# }
+```
+
+
+Importar bases geo desde la carpeta **Datos.**
+
+```{r}
+carpeta_datos <- "Datos"
+
+# Importar catálogos territoriales ya guardados en Datos/
+provincias_geo           <- read_excel(file.path(carpeta_datos, "provincias_geo.xlsx"))
+departamentos_geo        <- read_excel(file.path(carpeta_datos, "departamentos_geo.xlsx"))
+localidades_censales_geo <- read_excel(file.path(carpeta_datos, "localidades_censales_geo.xlsx"))
+localidades_geo          <- read_excel(file.path(carpeta_datos, "localidades_geo.xlsx"))
+municipios_geo           <- read_excel(file.path(carpeta_datos, "municipios_geo.xlsx"))
+gobiernos_locales_geo    <- read_excel(file.path(carpeta_datos, "gobiernos_locales_geo.xlsx"))
+municipios_alt           <- read_excel(file.path(carpeta_datos, "municipios_alt.xlsx"))
+
+# Asegurar que IDs y códigos queden como texto para no perder ceros a la izquierda
+normalizar_ids_geo <- function(df) {
+  cols_id <- intersect(
+    names(df),
+    c("id", "provincia_id", "departamento_id", "municipio_id", "localidad_censal_id", "cod_prov", "cod_dpto_5")
+  )
+  df |> mutate(across(all_of(cols_id), as.character))
+}
+
+provincias_geo           <- normalizar_ids_geo(provincias_geo)
+departamentos_geo        <- normalizar_ids_geo(departamentos_geo)
+localidades_censales_geo <- normalizar_ids_geo(localidades_censales_geo)
+localidades_geo          <- normalizar_ids_geo(localidades_geo)
+municipios_geo           <- normalizar_ids_geo(municipios_geo)
+gobiernos_locales_geo    <- normalizar_ids_geo(gobiernos_locales_geo)
+municipios_alt           <- normalizar_ids_geo(municipios_alt)
+```
+
+
+
+
+# Importar datos poblaciones y demográficos INDEC
+
+Se descargan las bases de datos desde <https://datos.gob.ar/gl_ES/dataset/censo-nacional-de-poblacion-hogares-y-viviendas-20221>
+
+Info:Base de datos con resultados definitivos del Censo Nacional de Población, Hogares y Viviendas 2022, agregados a nivel de radio censal. Incluye información sobre población, hogares y viviendas particulares, organizada por provincia, departamento, fracción y radio censal. También contiene diccionarios de variables y categorías y capas geográficas de radios y fracciones censales.
+
+Se filtran las variables de interes y se guardan en la carpeta **Datos** los csv.
+
+```{r}
+# carpeta_crudos    <- "Datos INDEC"
+# carpeta_filtrados <- "Datos"
+# dir.create(carpeta_filtrados, showWarnings = FALSE, recursive = TRUE)
+# 
+# espec_cols <- cols(
+#   codigo        = col_character(),
+#   cod_prov      = col_character(),
+#   provincia     = col_character(),
+#   cod_dep       = col_character(),
+#   departamento  = col_character(),
+#   fraccion      = col_character(),
+#   radio         = col_character(),
+#   cod_variable  = col_character(),
+#   cod_categoria = col_character(),
+#   categoria     = col_character(),
+#   cantidad      = col_double()
+# )
+# 
+# vars_persona  <- c("PERSONA_P02", "PERSONA_EDAD", "PERSONA_EDADGRU", "PERSONA_EDADQUI")
+# vars_vivienda <- c("VIVIENDA_TIPOVIVG", "VIVIENDA_V01", "VIVIENDA_V01_1", "VIVIENDA_TOTPOBV", "VIVIENDA_URP")
+# vars_hogar    <- c("HOGAR_TOTPOBH", "HOGAR_EDUHOG", "HOGAR_NBI_TOT", "HOGAR_H20CP")
+# 
+# filtrar_y_guardar <- function(ruta_csv, vars_keep, carpeta_out) {
+#   df_filtrado <- read_csv(ruta_csv, col_types = espec_cols, show_col_types = FALSE) |>
+#     filter(cod_variable %in% vars_keep)
+# 
+#   salida <- file.path(carpeta_out, basename(ruta_csv))
+#   write_csv(df_filtrado, salida)
+# 
+#   rm(df_filtrado)
+#   gc()
+#   invisible(salida)
+# }
+# 
+# archivos_persona  <- sort(list.files(carpeta_crudos, pattern = "-persona\\.csv$",  full.names = TRUE))
+# archivos_vivienda <- sort(list.files(carpeta_crudos, pattern = "-vivienda\\.csv$", full.names = TRUE))
+# archivos_hogar    <- sort(list.files(carpeta_crudos, pattern = "-hogar\\.csv$",    full.names = TRUE))
+# 
+# walk(archivos_persona,  filtrar_y_guardar, vars_keep = vars_persona,  carpeta_out = carpeta_filtrados)
+# walk(archivos_vivienda, filtrar_y_guardar, vars_keep = vars_vivienda, carpeta_out = carpeta_filtrados)
+# walk(archivos_hogar,    filtrar_y_guardar, vars_keep = vars_hogar,    carpeta_out = carpeta_filtrados)
+```
+
+Cargamos el diccionario de variables del indec.
+
+```{r}
+library(readr)
+library(dplyr)
+
+dic <- read_csv(
+  file.path("Datos", "diccionario-variables.csv"),
+  show_col_types = FALSE)
+```
+
+## Selección de variables del Censo Nacional 2022
+
+Para construir el marco muestral de **GeoMuestral** a nivel de radio censal (`codigo` de 9 dígitos, con estructura jerárquica `PPDDDFFRR`), se seleccionaron las siguientes variables a partir de los microdatos en formato largo y del diccionario oficial del INDEC (`diccionario-variables.csv`).
+
+### 1. Identificadores territoriales (comunes a las tres bases)
+
+- `codigo`: Código único de radio censal de 9 dígitos (`PPDDDFFRR`), utilizado como clave primaria de agregación y vinculación con las capas geográficas de Georef AR.
+- `cod_prov` / `provincia`: Código (2 dígitos) y nombre de la jurisdicción provincial.
+- `cod_dep` / `departamento`: Código (3 dígitos) y nombre del departamento, partido o comuna.
+- `fraccion`: Código de fracción censal (2 dígitos).
+- `radio`: Código de radio censal (2 dígitos).
+
+------------------------------------------------------------------------
+
+### 2. Entidad Persona (`*-persona.csv`)
+
+Se emplean para estimar el universo poblacional total, los subuniversos etarios (como población adulta de 18 años y más) y la distribución por sexo y edad para el cálculo de cuotas:
+
+| Código (`cod_variable`) | Variable | Descripción oficial | Uso en GeoMuestral |
+|:-----------------|:-----------------|:-----------------|:------------------|
+| `PERSONA_P02` | `P02` | Sexo registrado al nacer | Cálculo de población total por radio y distribución/cuotas por sexo. |
+| `PERSONA_EDAD` | `EDAD` | Edad (en años simples) | Definición de universos etarios específicos (ej. población de 18+ años) o rangos personalizados. |
+| `PERSONA_EDADGRU` | `EDADGRU` | Edad en grandes grupos | Estratificación o desagregación rápida por grandes grupos de edad. |
+| `PERSONA_EDADQUI` | `EDADQUI` | Edad en grupos quinquenales | Distribución detallada por tramos quinquenales y armados de cuotas demográficas. |
+
+------------------------------------------------------------------------
+
+### 3. Entidad Vivienda (`*-vivienda.csv`)
+
+Se utilizan para delimitar unidades de vivienda en diseños muestrales por conglomerados o selección de viviendas particulares, y para clasificar el ámbito territorial:
+
+| Código (`cod_variable`) | Variable | Descripción oficial | Uso en GeoMuestral |
+|:-----------------|:-----------------|:-----------------|:-----------------|
+| `VIVIENDA_TIPOVIVG` | `TIPOVIVG` | Tipo de vivienda agrupado | Diferenciación entre viviendas particulares y colectivas. |
+| `VIVIENDA_V01` | `V01` | Tipo de vivienda | Desagregación por tipología edilicia (casa, departamento, rancho, etc.). |
+| `VIVIENDA_V01_1` | `V01_1` | Tipo de vivienda particular ocupada | Delimitación del marco efectivo de viviendas particulares ocupadas elegibles. |
+| `VIVIENDA_TOTPOBV` | `TOTPOBV` | Cantidad de personas en la vivienda | Control de consistencia poblacional y densidad habitacional por radio. |
+| `VIVIENDA_URP` | `URP` | Área urbano rural | Estratificación y filtrado entre ámbitos urbanos y rurales. |
+
+------------------------------------------------------------------------
+
+### 4. Entidad Hogar (`*-hogar.csv`)
+
+Se incorporan para el conteo de hogares por radio censal y la caracterización socioeconómica y habitacional de las unidades territoriales:
+
+| Código (`cod_variable`) | Variable | Descripción oficial | Uso en GeoMuestral |
+|:-----------------|:-----------------|:-----------------|:-----------------|
+| `HOGAR_TOTPOBH` | `TOTPOBH` | Cantidad de personas en el hogar | Conteo de hogares por radio censal y verificación de totales poblacionales. |
+| `HOGAR_EDUHOG` | `EDUHOG` | Clima educativo del hogar | Indicador proxy de nivel socioeconómico para estratificación de radios. |
+| `HOGAR_NBI_TOT` | `NBI_TOT` | Necesidades básicas insatisfechas | Estratificación socioeconómica y análisis de vulnerabilidad territorial. |
+| `HOGAR_H20CP` | `H20CP` | Hacinamiento del hogar | Caracterización complementaria de las condiciones habitacionales del radio. |
+
+------------------------------------------------------------------------
+
+### Regla metodológica de agregación
+
+Dado que los archivos censales se estructuran en formato largo (`codigo` $\times$ `cod_variable` $\times$ `categoria` $\times$ `cantidad`), **cada indicador se calcula filtrando previamente su `cod_variable` específica**. Nunca se suman conteos entre distintas variables dentro de un mismo radio censal, garantizando la unicidad del denominador en cada unidad territorial.
+
+
+
+
+# Consolidación de bases
+
+
+## Consolidación territorial por radio censal y creación de tres bases nacionales (`persona`, `vivienda` y `hogar`)
+
+En este bloque se leen los archivos CSV filtrados del Censo 2022 desde la carpeta `Datos/`, se resumen por radio censal (`codigo` de 9 dígitos) y se unifican todas las jurisdicciones en tres bases nacionales livianas en formato `.rds` (`base_persona_2022.rds`, `base_vivienda_2022.rds` y `base_hogar_2022.rds`).
+
+```{r}
+library(readr)
+library(dplyr)
+library(tidyr)
+library(purrr)
+
+carpeta_datos <- "Datos"
+
+espec_cols <- cols(
+  codigo        = col_character(),
+  cod_prov      = col_character(),
+  provincia     = col_character(),
+  cod_dep       = col_character(),
+  departamento  = col_character(),
+  fraccion      = col_character(),
+  radio         = col_character(),
+  cod_variable  = col_character(),
+  cod_categoria = col_character(),
+  categoria     = col_character(),
+  cantidad      = col_double()
+)
+  
+  # 1. BASE PERSONA (todas las jurisdicciones unidas por radio)
+    archivos_persona <- sort(list.files(carpeta_datos, pattern = "-persona\\.csv$", full.names = TRUE))
+    
+    base_persona_2022 <- map_dfr(archivos_persona, function(ruta) {
+      df <- read_csv(ruta, col_types = espec_cols, show_col_types = FALSE)
+    
+      pob_tot <- df |>
+        filter(cod_variable == "PERSONA_P02") |>
+        group_by(codigo, cod_prov, provincia, cod_dep, departamento, fraccion, radio) |>
+        summarise(
+          pob_total = sum(cantidad, na.rm = TRUE),
+          pob_mujer = sum(cantidad[cod_categoria == "1"], na.rm = TRUE),
+          pob_varon = sum(cantidad[cod_categoria == "2"], na.rm = TRUE),
+          .groups = "drop"
+        )
+    
+      pob_quinq <- df |>
+        filter(cod_variable == "PERSONA_EDADQUI") |>
+        mutate(
+          col_edad = paste0("edad_q_", str_pad(cod_categoria, width = 2, pad = "0"))
+        ) |>
+        group_by(codigo, col_edad) |>
+        summarise(total = sum(cantidad, na.rm = TRUE), .groups = "drop") |>
+        pivot_wider(
+          names_from  = col_edad,
+          values_from = total,
+          values_fill = 0
+        )
+    
+      pob_18 <- df |>
+        filter(cod_variable == "PERSONA_EDAD") |>
+        mutate(edad_num = suppressWarnings(as.numeric(cod_categoria))) |>
+        filter(!is.na(edad_num), edad_num >= 18) |>
+        group_by(codigo) |>
+        summarise(pob_18_mas = sum(cantidad, na.rm = TRUE), .groups = "drop")
+    
+      out <- pob_tot |>
+        left_join(pob_quinq, by = "codigo") |>
+        left_join(pob_18, by = "codigo") |>
+        mutate(
+          across(where(is.numeric), ~ coalesce(.x, 0))
+        )
+    
+      rm(df, pob_tot, pob_quinq, pob_18)
+      gc()
+      out
+    })
+    
+    saveRDS(base_persona_2022, file.path(carpeta_datos, "base_persona_2022.rds"))
+
+# 2. BASE VIVIENDA (todas las jurisdicciones unidas por radio)
+archivos_vivienda <- sort(list.files(carpeta_datos, pattern = "-vivienda\\.csv$", full.names = TRUE))
+
+base_vivienda_2022 <- map_dfr(archivos_vivienda, function(ruta) {
+  df <- read_csv(ruta, col_types = espec_cols, show_col_types = FALSE)
+
+  out <- df |>
+    group_by(codigo, cod_prov, provincia, cod_dep, departamento, fraccion, radio) |>
+    summarise(
+      viv_total      = sum(cantidad[cod_variable == "VIVIENDA_TIPOVIVG"], na.rm = TRUE),
+      viv_particular = sum(cantidad[cod_variable == "VIVIENDA_TIPOVIVG" & cod_categoria == "1"], na.rm = TRUE),
+      viv_part_ocup  = sum(cantidad[cod_variable == "VIVIENDA_V01_1"], na.rm = TRUE),
+      .groups = "drop"
+    )
+
+  rm(df)
+  gc()
+  out
+})
+
+saveRDS(base_vivienda_2022, file.path(carpeta_datos, "base_vivienda_2022.rds"))
+
+# 3. BASE HOGAR (todas las jurisdicciones unidas por radio)
+archivos_hogar <- sort(list.files(carpeta_datos, pattern = "-hogar\\.csv$", full.names = TRUE))
+
+base_hogar_2022 <- map_dfr(archivos_hogar, function(ruta) {
+  df <- read_csv(ruta, col_types = espec_cols, show_col_types = FALSE)
+
+  out <- df |>
+    group_by(codigo, cod_prov, provincia, cod_dep, departamento, fraccion, radio) |>
+    summarise(
+      hogares_total = sum(cantidad[cod_variable == "HOGAR_TOTPOBH"], na.rm = TRUE),
+      .groups = "drop"
+    )
+
+  rm(df)
+  gc()
+  out
+})
+
+saveRDS(base_hogar_2022, file.path(carpeta_datos, "base_hogar_2022.rds"))
 ```
 
 
 
 
 
+## Unificación de las bases censales por radio (`persona`, `vivienda` y `hogar`) en `marco_censo_2022`
+
+Se unifican las tres bases nacionales resumidas (`base_vivienda_2022`, `base_persona_2022` y `base_hogar_2022`) utilizando el código de radio censal de 9 dígitos (`codigo`) como clave única.
+
+Se toma como base de partida `base_vivienda_2022` (65.528 radios) para conservar la cobertura territorial completa del país, incorporando los conteos de población y hogares de cada radio y asignando valor `0` en aquellos radios que registran viviendas pero sin población residente en el corte censal.
+
+La tabla marco_censo_2022 es el resultado de pasar de una estructura larga (muchas filas por radio, una por cada variable y categoría del Censo) a una estructura ancha donde cada fila representa exactamente un radio censal de la Argentina (codigo de 9 dígitos).
+
+```{r}
+# Unir las tres bases censales a nivel de radio censal
+marco_censo_2022 <- base_vivienda_2022 |>
+  left_join(
+    base_persona_2022 |>
+      select(codigo, pob_total, pob_mujer, pob_varon, pob_18_mas, starts_with("edad_q_")),
+    by = "codigo"
+  ) |>
+  left_join(
+    base_hogar_2022 |> select(codigo, hogares_total),
+    by = "codigo"
+  ) |>
+  mutate(
+    across(
+      c(
+        viv_total, viv_particular, viv_part_ocup,
+        pob_total, pob_mujer, pob_varon, pob_18_mas,
+        starts_with("edad_q_"),
+        hogares_total
+      ),
+      ~ coalesce(.x, 0)
+    ),
+    cod_dpto_5  = str_sub(codigo, 1, 5),
+    prop_mujer  = if_else(pob_total > 0, pob_mujer / pob_total, 0),
+    prop_varon  = if_else(pob_total > 0, pob_varon / pob_total, 0),
+    prop_18_mas = if_else(pob_total > 0, pob_18_mas / pob_total, 0)
+  )
+
+saveRDS(marco_censo_2022, file.path(carpeta_datos, "marco_censo_2022.rds"))
+```
+
+### Diccionario de variables de la base consolidada INDEC (`marco_censo_2022`)**
+
+La tabla `marco_censo_2022` contiene **65.528 registros** (uno por cada radio censal del país) y **14 variables** resultantes de integrar las entidades Vivienda, Persona y Hogar del Censo Nacional 2022:
+
+| Variable | Tipo | Entidad / Origen | Descripción y criterio de construcción |
+|:-----------------|:-----------------|:-----------------|:-----------------|
+| `codigo` | Texto (`chr`) | Vivienda (clave primaria) | Código único de radio censal de 9 dígitos con estructura jerárquica `PPDDDFFRR` (Provincia, Departamento/Partido, Fracción y Radio). |
+| `cod_prov` | Texto (`chr`) | Vivienda | Código INDEC de 2 dígitos de la jurisdicción provincial (incluye CABA como `02`). |
+| `provincia` | Texto (`chr`) | Vivienda | Nombre de la provincia o jurisdicción correspondiente al código `cod_prov`. |
+| `cod_dep` | Texto (`chr`) | Vivienda | Código INDEC de 3 dígitos del departamento, partido (en Buenos Aires) o comuna (en CABA). |
+| `departamento` | Texto (`chr`) | Vivienda | Código/identificador de departamento registrado en la tabla censal de origen. |
+| `fraccion` | Texto (`chr`) | Vivienda | Código de 2 dígitos de la fracción censal dentro del departamento o partido. |
+| `radio` | Texto (`chr`) | Vivienda | Código de 2 dígitos del radio censal dentro de la fracción. |
+| `viv_total` | Numérica (`dbl`) | Vivienda (`VIVIENDA_TIPOVIVG`) | Cantidad total de viviendas relevadas en el radio censal (incluye particulares y colectivas). |
+| `viv_particular` | Numérica (`dbl`) | Vivienda (`VIVIENDA_TIPOVIVG`) | Cantidad de viviendas particulares del radio (`cod_categoria == "1"`). |
+| `viv_part_ocup` | Numérica (`dbl`) | Vivienda (`VIVIENDA_V01_1`) | Cantidad de viviendas particulares ocupadas en el radio censal (marco físico efectivo). |
+| `pob_total` | Numérica (`dbl`) | Persona (`PERSONA_P02`) | Población total residente en el radio censal. Toma valor `0` en radios con viviendas pero sin población residente relevada. |
+| `pob_18_mas` | Numérica (`dbl`) | Persona (`PERSONA_EDAD`) | Población adulta de 18 años o más residente en el radio (`edad >= 18`). Toma valor `0` en radios sin población residente. |
+| `hogares_total` | Numérica (`dbl`) | Hogar (`HOGAR_TOTPOBH`) | Cantidad total de hogares censados en el radio censal. Toma valor `0` en radios sin hogares relevados. |
+| `cod_dpto_5` | Texto (`chr`) | Derivada (`codigo`) | Clave geográfica de 5 dígitos (`PPDDD`) construida a partir de los primeros 5 caracteres de `codigo` para vincular cada radio con los catálogos de Georef AR. |
 
 
 
 
 
 
+## Incorporación de atributos territoriales de departamentos/partidos (`base_consolidada_geom`)
+
+En este paso se cruza `marco_censo_2022` con `departamentos_geo` (Georef AR) utilizando la clave de 5 dígitos `cod_dpto_5` (`PPDDD`) contra `id`. 
+
+Se incorporan únicamente los atributos descriptivos del departamento, partido o comuna (`nombre`, `nombre_completo` y `categoria`) para mantener la base liviana y sumar nombres estandarizados sin incluir todavía geometrías ni polígonos.
+
+```{r}
+library(readxl)
+library(dplyr)
+
+# Leer catálogo de departamentos/partidos si aún no está en el entorno
+if (!exists("departamentos_geo")) {
+  departamentos_geo <- read_excel(file.path(carpeta_datos, "departamentos_geo.xlsx"))
+}
+
+# Dejar un registro único por código de departamento/partido y seleccionar campos descriptivos
+deptos_atributos <- departamentos_geo |>
+  distinct(id, .keep_all = TRUE) |>
+  select(
+    id,
+    depto_nombre          = nombre,
+    depto_nombre_completo = nombre_completo,
+    depto_categoria       = categoria
+  )
+
+# Actualizar marco_censo_2022 con los nombres y categorías de departamento/partido
+marco_censo_2022 <- marco_censo_2022 |>
+  left_join(deptos_atributos, by = c("cod_dpto_5" = "id"))
+
+saveRDS(marco_censo_2022, file.path(carpeta_datos, "marco_censo_2022.rds"))
+```
 
 
 
 
+# Procesamiento de base `marco_censo_2022`
 
+Ordenar variables en la base.
 
+```{r}
+marco_censo_2022 <- marco_censo_2022 |>
+  relocate(
+    depto_nombre,
+    depto_nombre_completo,
+    depto_categoria,
+    .after = cod_dep
+  )
 
+names(marco_censo_2022)
 
+saveRDS(marco_censo_2022, file.path(carpeta_datos, "marco_censo_2022.rds"))
+```
 
+Reetiqeutar variables de edad en rangos
 
+```{r}
+library(dplyr)
+library(stringr)
 
+# 1. Tomar etiquetas reales desde df_ej y construir nombres limpios
+mapa_edades <- df_ej |>
+  filter(cod_variable == "PERSONA_EDADQUI") |>
+  distinct(cod_categoria, categoria) |>
+  mutate(
+    col_vieja = paste0("edad_q_", str_pad(cod_categoria, width = 2, pad = "0")),
+    col_nueva = paste0(
+      "edad_",
+      categoria |>
+        str_to_lower() |>
+        str_squish() |>
+        str_replace_all("[^a-z0-9]+", "_") |>
+        str_remove("^_|_$")
+    )
+  ) |>
+  filter(col_vieja %in% names(marco_censo_2022))
 
+# 2. Aplicar el cambio de nombre en marco_censo_2022
+renombre_vec <- setNames(mapa_edades$col_vieja, mapa_edades$col_nueva)
 
+marco_censo_2022 <- marco_censo_2022 |>
+  rename(any_of(renombre_vec))
 
-
+# 3. Verificar cómo quedaron las columnas de edad
+grep("^edad_", names(marco_censo_2022), value = TRUE)
+```
 
