@@ -31,7 +31,20 @@ library(officer)
 # Cargar base marco censal consolidado 
 marco_censo_2022 <- readRDS(file.path("Datos", "marco_censo_2022.rds"))
 
-#Funcion de tablas
+
+# Cargar base GEO
+capa_radios_4326 <- readRDS(file.path("Bases", "capa_radios_4326.rds")) |>
+  dplyr::mutate(
+    codigo     = as.character(.data$codigo),
+    cod_dpto_5 = as.character(.data$cod_dpto_5),
+    cod_prov   = as.character(.data$cod_prov))
+
+
+provincias_georef_4326 <- readRDS(file.path("Bases", "provincias_georef_4326.rds")) |>
+  dplyr::mutate(cod_prov = as.character(.data$cod_prov))
+
+
+#Funcion de tablas   ---------------------------------------------------------
 armar_dt_gm <- function(
   df,
   cols_derecha = NULL,
@@ -553,19 +566,24 @@ selectInput(
   width = "100%"
 )
 
-tags$label(
-  "Cuotas:",
-  class = "form-label d-block",
-  style = "margin-top: 4px; margin-bottom: 0.2rem; font-size: 0.78rem; font-weight: 500; color: #263746;"
-)
 
-tags$div(
-  class = "gm-estratos",
-  style = "margin-bottom: 8px;",
-  checkboxInput("nivel_socio", "Nivel socioeconómico", value = FALSE),
-  checkboxInput("densidad", "Densidad poblacional", value = FALSE),
-  checkboxInput("sexo", "Sexo", value = FALSE),
-  checkboxInput("edad", "Edad", value = FALSE)
+
+selectizeInput(
+  inputId = "cuotas",
+  label = "Cuotas:",
+  choices = c(
+    "Nivel socioeconómico" = "nivel_socio",
+    "Densidad poblacional" = "densidad",
+    "Sexo" = "sexo",
+    "Edad" = "edad"
+  ),
+  selected = NULL,
+  multiple = TRUE,
+  options = list(
+    placeholder = "Seleccionar cuotas...",
+    plugins = list("remove_button")
+  ),
+  width = "100%"
 )
 
 actionButton(
@@ -771,10 +789,7 @@ observeEvent(input$restablecer, {
   updateSelectInput(session, "unidad", selected = "depto")
   updateSliderInput(session, "tam_muestra", value = 840)
   updateSelectInput(session, "criterio", selected = "proporcional")
-  updateCheckboxInput(session, "nivel_socio", value = FALSE)
-  updateCheckboxInput(session, "densidad", value = FALSE)
-  updateCheckboxInput(session, "sexo", value = FALSE)
-  updateCheckboxInput(session, "edad", value = FALSE)
+  updateSelectizeInput(session, "cuotas", selected = character(0))
 })
 ```
 
@@ -988,62 +1003,513 @@ output$kpi_muestra <- renderText({
 
 
 
+
+
+
 ### Mapa de distribución muestral {height=720}
 
 ```{r}
 #| context: server
-mapa_base_gm <- reactiveVal("OpenStreetMap")
+
+# Mapa base y cambio entre gris y OSM
+mapa_base_gm <- reactiveVal("Esri.WorldGrayCanvas")
 
 output$mapa_muestral <- renderLeaflet({
-  leaflet() %>%
-    addProviderTiles(mapa_base_gm()) %>%
+  leaflet() |>
+    addProviderTiles(mapa_base_gm()) |>
     setView(lng = -64, lat = -38, zoom = 4)
 })
 
 observeEvent(input$toggle_mapa_gm, {
-  nuevo_mapa <- if (mapa_base_gm() == "OpenStreetMap") {
-    "Esri.WorldGrayCanvas"
-  } else {
+  nuevo_mapa <- if (identical(mapa_base_gm(), "Esri.WorldGrayCanvas")) {
     "OpenStreetMap"
+  } else {
+    "Esri.WorldGrayCanvas"
   }
 
   mapa_base_gm(nuevo_mapa)
 
-  leafletProxy("mapa_muestral") %>%
-    clearTiles() %>%
+  leafletProxy("mapa_muestral") |>
+    clearTiles() |>
     addProviderTiles(nuevo_mapa)
 
   updateActionButton(
     session,
     "toggle_mapa_gm",
-    icon = icon(if (nuevo_mapa == "OpenStreetMap") "moon" else "sun")
+    icon = icon(if (identical(nuevo_mapa, "Esri.WorldGrayCanvas")) "moon" else "sun")
   )
 })
 ```
 
+```{r}
+#| context: server
+
+# Buscador de provincias y deptos/partidos con zoom y contorno
+buscar_objeto_gm <- function(nombre) {
+  if (exists(nombre, envir = environment(), inherits = TRUE)) {
+    return(get(nombre, envir = environment(), inherits = TRUE))
+  }
+  if (exists(nombre, envir = .GlobalEnv, inherits = FALSE)) {
+    return(get(nombre, envir = .GlobalEnv, inherits = FALSE))
+  }
+  NULL
+}
+
+norm_txt_gm <- function(x) {
+  x <- as.character(x)
+  x[is.na(x)] <- ""
+  tolower(trimws(stringi::stri_trans_general(x, "Latin-ASCII")))
+}
+
+norm_cod_gm <- function(x) {
+  x_chr <- trimws(as.character(x))
+  num_ok <- suppressWarnings(!is.na(as.integer(x_chr)))
+  out <- x_chr
+  out[num_ok] <- as.character(as.integer(x_chr[num_ok]))
+  out
+}
+
+claves_cod_gm <- function(x) {
+  x_chr <- trimws(as.character(x))
+  x_chr <- x_chr[!is.na(x_chr) & nzchar(x_chr)]
+  num_ok <- suppressWarnings(!is.na(as.integer(x_chr)))
+  c(x_chr, ifelse(num_ok, as.character(as.integer(x_chr)), x_chr))
+}
+
+armar_clave_5d_gm <- function(cod_prov, cod_dep) {
+  p_int <- suppressWarnings(as.integer(trimws(as.character(cod_prov))))
+  d_int <- suppressWarnings(as.integer(trimws(as.character(cod_dep))))
+  ok <- !is.na(p_int) & !is.na(d_int)
+  out <- rep(NA_character_, length(p_int))
+  out[ok] <- sprintf("%02d%03d", p_int[ok], d_int[ok])
+  out
+}
+
+construir_indice_busqueda_gm <- function() {
+  marco <- buscar_objeto_gm("marco_censo_2022")
+  if (is.null(marco) || !is.data.frame(marco) || nrow(marco) == 0) {
+    return(data.frame(
+      etiqueta = character(0),
+      busqueda_norm = character(0),
+      etiqueta_norm = character(0),
+      tipo = character(0),
+      cod_prov = character(0),
+      cod_dep = character(0),
+      stringsAsFactors = FALSE
+    ))
+  }
+
+  filas <- list()
+
+  if ("provincia" %in% names(marco) && "cod_prov" %in% names(marco)) {
+    provs_df <- unique(marco[, c("provincia", "cod_prov"), drop = FALSE])
+    provs_df <- provs_df[!is.na(provs_df$provincia) & nzchar(trimws(as.character(provs_df$provincia))), , drop = FALSE]
+    if (nrow(provs_df) > 0) {
+      prov_limpio <- trimws(as.character(provs_df$provincia))
+      filas[[length(filas) + 1]] <- data.frame(
+        etiqueta      = paste0(prov_limpio, " (Provincia)"),
+        busqueda_norm = norm_txt_gm(prov_limpio),
+        tipo          = "provincia",
+        cod_prov      = trimws(as.character(provs_df$cod_prov)),
+        cod_dep       = NA_character_,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+
+  col_dpto <- intersect(c("depto_nombre_completo", "depto_nombre", "departamento"), names(marco))[1]
+  if (!is.na(col_dpto) && "cod_dep" %in% names(marco)) {
+    cols_keep <- unique(c(col_dpto, "cod_dep", if ("cod_prov" %in% names(marco)) "cod_prov", if ("provincia" %in% names(marco)) "provincia"))
+    dptos_df <- unique(marco[, cols_keep, drop = FALSE])
+    dptos_df <- dptos_df[!is.na(dptos_df[[col_dpto]]) & nzchar(trimws(as.character(dptos_df[[col_dpto]]))), , drop = FALSE]
+
+    if (nrow(dptos_df) > 0) {
+      dpto_limpio <- trimws(as.character(dptos_df[[col_dpto]]))
+      etiq_dpto <- if ("provincia" %in% names(dptos_df)) {
+        paste0(dpto_limpio, " — ", trimws(as.character(dptos_df$provincia)))
+      } else {
+        dpto_limpio
+      }
+
+      filas[[length(filas) + 1]] <- data.frame(
+        etiqueta      = etiq_dpto,
+        busqueda_norm = norm_txt_gm(dpto_limpio),
+        tipo          = "depto",
+        cod_prov      = if ("cod_prov" %in% names(dptos_df)) trimws(as.character(dptos_df$cod_prov)) else NA_character_,
+        cod_dep       = trimws(as.character(dptos_df$cod_dep)),
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+
+  if (length(filas) == 0) {
+    return(data.frame(
+      etiqueta = character(0),
+      busqueda_norm = character(0),
+      etiqueta_norm = character(0),
+      tipo = character(0),
+      cod_prov = character(0),
+      cod_dep = character(0),
+      stringsAsFactors = FALSE
+    ))
+  }
+
+  out <- dplyr::bind_rows(filas)
+  out <- out[!duplicated(out$etiqueta), , drop = FALSE]
+  out$etiqueta_norm <- norm_txt_gm(out$etiqueta)
+  out
+}
+
+indice_busqueda_gm <- construir_indice_busqueda_gm()
+
+filtrar_indice_gm <- function(texto) {
+  q <- norm_txt_gm(texto)
+  if (!nzchar(q) || nchar(q) < 2 || nrow(indice_busqueda_gm) == 0) {
+    return(indice_busqueda_gm[0, , drop = FALSE])
+  }
+
+  tokens <- strsplit(q, "\\s+")[[1]]
+  tokens <- tokens[nzchar(tokens)]
+  if (length(tokens) == 0) return(indice_busqueda_gm[0, , drop = FALSE])
+
+  mask <- rep(TRUE, nrow(indice_busqueda_gm))
+  for (tk in tokens) {
+    mask <- mask & grepl(tk, indice_busqueda_gm$busqueda_norm, fixed = TRUE)
+  }
+
+  sub <- indice_busqueda_gm[mask, , drop = FALSE]
+  if (nrow(sub) == 0) return(sub)
+
+  es_prov <- ifelse(sub$tipo == "provincia", 0L, 1L)
+  empieza <- ifelse(startsWith(sub$busqueda_norm, q), 0L, 1L)
+  orden <- order(es_prov, empieza, sub$etiqueta)
+  sub[orden, , drop = FALSE]
+}
+
+output$sugerencias_geo_gm <- renderUI({
+  hits_df <- utils::head(filtrar_indice_gm(input$buscar_geo_gm), 10)
+  if (nrow(hits_df) == 0) return(NULL)
+
+  tags$div(
+    style = "
+      background: #ffffff;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      margin-top: 2px;
+      max-height: 220px;
+      overflow-y: auto;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.12);",
+    lapply(seq_len(nrow(hits_df)), function(i) {
+      it <- hits_df$etiqueta[i]
+      val_js <- gsub("'", "\\\\'", gsub("\\\\", "\\\\\\\\", it))
+      tags$div(
+        style = "padding: 6px 8px; cursor: pointer; font-size: 13px; border-bottom: 1px solid #f0f0f0; color: #203A58;",
+        onmousedown = sprintf(
+          "event.preventDefault(); Shiny.setInputValue('buscar_geo_gm_pick', '%s', {priority: 'event'});",
+          val_js
+        ),
+        it
+      )
+    })
+  )
+})
+
+enfocar_busqueda_gm <- function(texto) {
+  q <- norm_txt_gm(texto)
+  proxy <- leafletProxy("mapa_muestral") |>
+    clearGroup("highlight_busqueda")
+
+  if (!nzchar(q) || nrow(indice_busqueda_gm) == 0) return(invisible(NULL))
+
+  idx <- which(indice_busqueda_gm$etiqueta_norm == q)
+  if (length(idx) == 0) {
+    hits_df <- filtrar_indice_gm(q)
+    if (nrow(hits_df) == 0) return(invisible(NULL))
+    fila <- hits_df[1, , drop = FALSE]
+  } else {
+    fila <- indice_busqueda_gm[idx[1], , drop = FALSE]
+  }
+
+  prov_obj   <- buscar_objeto_gm("provincias_georef_4326")
+  radios_obj <- buscar_objeto_gm("capa_radios_4326")
+
+  geo <- NULL
+
+  if (identical(fila$tipo, "provincia") && !is.null(prov_obj) && inherits(prov_obj, "sf") && "cod_prov" %in% names(prov_obj)) {
+    claves_target <- claves_cod_gm(fila$cod_prov)
+    vals_prov <- trimws(as.character(prov_obj$cod_prov))
+    coincide <- vals_prov %in% claves_target |
+      suppressWarnings(as.character(as.integer(vals_prov))) %in% claves_target
+    geo <- prov_obj[coincide, , drop = FALSE]
+
+  } else if (identical(fila$tipo, "depto") && !is.null(radios_obj) && inherits(radios_obj, "sf")) {
+    clave_5d <- armar_clave_5d_gm(fila$cod_prov, fila$cod_dep)[1]
+    claves_dep <- claves_cod_gm(fila$cod_dep)
+
+    if ("cod_dpto_5" %in% names(radios_obj)) {
+      vals_5d <- trimws(as.character(radios_obj$cod_dpto_5))
+      coincide <- vals_5d %in% c(clave_5d, claves_dep) |
+        suppressWarnings(as.character(as.integer(vals_5d))) %in% claves_dep
+      geo <- radios_obj[coincide, , drop = FALSE]
+    }
+
+    if ((is.null(geo) || nrow(geo) == 0) && "cod_dep" %in% names(radios_obj)) {
+      vals_dep <- trimws(as.character(radios_obj$cod_dep))
+      coincide <- vals_dep %in% claves_dep |
+        suppressWarnings(as.character(as.integer(vals_dep))) %in% claves_dep
+      if (!is.na(fila$cod_prov) && "cod_prov" %in% names(radios_obj)) {
+        claves_prov <- claves_cod_gm(fila$cod_prov)
+        vals_prov <- trimws(as.character(radios_obj$cod_prov))
+        coincide <- coincide & (vals_prov %in% claves_prov |
+          suppressWarnings(as.character(as.integer(vals_prov))) %in% claves_prov)
+      }
+      geo <- radios_obj[coincide, , drop = FALSE]
+    }
+  }
+
+  if (!is.null(geo) && inherits(geo, "sf") && nrow(geo) > 0) {
+    sf::sf_use_s2(FALSE)
+    geo_borde <- tryCatch({
+      geom_unida <- sf::st_make_valid(sf::st_union(sf::st_geometry(geo)))
+      sf::st_sf(geometry = geom_unida)
+    }, error = function(e) geo)
+    bb <- as.numeric(sf::st_bbox(geo_borde))
+    sf::sf_use_s2(TRUE)
+
+    if (all(is.finite(bb))) {
+      proxy |>
+        addPolygons(
+          data = geo_borde,
+          fill = FALSE,
+          color = "#3C4257",
+          weight = if (identical(fila$tipo, "provincia")) 3 else 2.5,
+          opacity = 1,
+          group = "highlight_busqueda",
+          options = pathOptions(interactive = FALSE)
+        ) |>
+        fitBounds(lng1 = bb[1], lat1 = bb[2], lng2 = bb[3], lat2 = bb[4])
+    }
+  }
+}
+
+observeEvent(input$buscar_geo_gm_pick, {
+  updateTextInput(session, "buscar_geo_gm", value = input$buscar_geo_gm_pick)
+  enfocar_busqueda_gm(input$buscar_geo_gm_pick)
+}, ignoreInit = TRUE)
+
+observeEvent(input$buscar_geo_gm_enter, {
+  enfocar_busqueda_gm(input$buscar_geo_gm)
+}, ignoreInit = TRUE)
+```
 
 ```{r}
+#| context: server
+
+# Capa de muestra calculada y dibujo en el mapa según unidad elegida ("radio" vs "depto") y muestra calculada
+
+capa_mapa_gm <- reactive({
+  res <- muestra_activa()
+
+  if (is.null(res) || is.null(res$tabla) || nrow(res$tabla) == 0) {
+    return(NULL)
+  }
+
+  if (identical(res$unidad, "radio")) {
+    geo <- capa_radios_4326 |>
+      dplyr::inner_join(
+        res$tabla |>
+          dplyr::select(id_unidad, unidad_label, viv_total, pob_total, muestra_asignada),
+        by = c("codigo" = "id_unidad")
+      ) |>
+      dplyr::mutate(
+        id_poligono = .data$codigo,
+        valor_mapa  = as.numeric(.data$muestra_asignada)
+      )
+    return(geo)
+  } else {
+    # Unidad = depto / partido / comuna: disolver radios por cod_dpto_5
+    dptos_sel <- unique(as.character(res$tabla$cod_dpto_5))
+
+    sf::sf_use_s2(FALSE)
+    geo_dptos <- capa_radios_4326 |>
+      dplyr::filter(.data$cod_dpto_5 %in% dptos_sel) |>
+      dplyr::group_by(.data$cod_dpto_5, .data$cod_prov) |>
+      dplyr::summarise(
+        geometry = sf::st_union(.data$geometry),
+        .groups = "drop"
+      ) |>
+      sf::st_make_valid()
+    sf::sf_use_s2(TRUE)
+
+    geo <- geo_dptos |>
+      dplyr::inner_join(
+        res$tabla |>
+          dplyr::select(cod_dpto_5, unidad_label, viv_total, pob_total, muestra_asignada),
+        by = "cod_dpto_5"
+      ) |>
+      dplyr::mutate(
+        id_poligono = .data$cod_dpto_5,
+        valor_mapa  = as.numeric(.data$muestra_asignada)
+      )
+    return(geo)
+  }
+})
+
+
+# Dibujar polígonos con intensidad proporcional a la asignación y encuadrar con fitBounds()
+observe({
+  geo <- capa_mapa_gm()
+  proxy <- leafletProxy("mapa_muestral") |>
+    clearGroup("muestra_asignada") |>
+    clearControls()
+
+  req(!is.null(geo), nrow(geo) > 0)
+
+  sf::sf_use_s2(FALSE)
+  bb <- as.numeric(sf::st_bbox(geo))
+  sf::sf_use_s2(TRUE)
+
+  req(all(is.finite(bb)))
+
+  vals <- as.numeric(geo$valor_mapa)
+  req(length(vals) > 0, any(!is.na(vals)))
+
+  max_v <- max(vals, na.rm = TRUE)
+  min_v <- min(vals, na.rm = TRUE)
+
+  pal <- leaflet::colorNumeric(
+    palette = c("#DCE8F0", "#789BA8", "#315D7D", "#203A58"),
+    domain  = if (max_v > min_v) c(min_v, max_v) else c(0, max(max_v, 1)),
+    na.color = "#EEF3F6"
+  )
+
+  fill_cols <- pal(vals)
+  opacidades <- if (max_v > min_v) {
+    0.22 + 0.58 * ((vals - min_v) / (max_v - min_v))
+  } else {
+    ifelse(vals > 0, 0.55, 0.20)
+  }
+
+  etiqueta_pop <- paste0(
+    "<strong>Unidad:</strong> ", geo$unidad_label,
+    "<br/><strong>Viviendas:</strong> ", fmt_es(geo$viv_total, 0),
+    "<br/><strong>Muestra asignada:</strong> ", fmt_es(geo$muestra_asignada, 0)
+  )
+
+  proxy |>
+    addPolygons(
+      data = geo,
+      group = "muestra_asignada",
+      layerId = ~id_poligono,
+      weight = if (nrow(geo) <= 100) 1.2 else 0.5,
+      color = "#203A58",
+      fillColor = fill_cols,
+      fillOpacity = opacidades,
+      highlightOptions = highlightOptions(
+        weight = 2.2,
+        color = "#111111",
+        fillOpacity = 0.85,
+        bringToFront = TRUE
+      ),
+      label = lapply(etiqueta_pop, htmltools::HTML)
+    ) |>
+    addLegend(
+      position = "bottomright",
+      pal = pal,
+      values = vals,
+      title = "Casos asignados",
+      opacity = 0.85
+    ) |>
+    fitBounds(
+      lng1 = bb[1], lat1 = bb[2],
+      lng2 = bb[3], lat2 = bb[4]
+    )
+})
+```
+
+```{r}
+#| context: server
+
+# Códigos provinciales y límites cuando no hay muestra activa
+norm_cod_prov <- function(x) {
+  x_chr <- trimws(as.character(x))
+  num_ok <- suppressWarnings(!is.na(as.integer(x_chr)))
+  out <- x_chr
+  out[num_ok] <- as.character(as.integer(x_chr[num_ok]))
+  out
+}
+
+resolver_cod_prov <- function(jur_seleccionadas) {
+  if (length(jur_seleccionadas) == 0) return(character(0))
+  provs_match <- resolver_provincias(jur_seleccionadas)
+  if (!exists("marco_censo_2022")) return(character(0))
+
+  marco_censo_2022 |>
+    dplyr::filter(as.character(.data$provincia) %in% provs_match) |>
+    dplyr::pull(.data$cod_prov) |>
+    norm_cod_prov() |>
+    unique()
+}
+
+
+# Mostrar límites provinciales SOLO cuando no hay una muestra calculada activa
+observe({
+  req(exists("provincias_georef_4326"), nrow(provincias_georef_4326) > 0)
+  mapa_actual <- mapa_base_gm()
+
+  proxy <- leafletProxy("mapa_muestral") |>
+    clearGroup("limites_politicos")
+
+  if (is.null(muestra_activa())) {
+    proxy |>
+      addPolygons(
+        data = provincias_georef_4326,
+        group = "limites_politicos",
+        stroke = TRUE,
+        fill = FALSE,
+        color = "#5C7382",
+        weight = 1.2,
+        opacity = 0.85,
+        options = pathOptions(interactive = FALSE)
+      )
+  }
+})
+```
+
+```{r}
+# UI del mapa con buscador y botón de mapa base
 tags$div(
   class = "mapa-placeholder",
   style = "position: relative; min-height: 680px; height: 100%; width: 100%; padding: 0; overflow: hidden;",
 
   # Buscador fijo arriba a la derecha (dentro del mapa)
   absolutePanel(
-      top = 12,
-      right = 14,
-      width = 165,
-      style = "
-        z-index: 1000;
-        background: transparent;
-        padding: 0;
-        border: none;
-        box-shadow: none;",
-      textInput(
-        inputId = "buscar_geo_gm",
-        label = NULL,
-        placeholder = "Buscar",
-        width = "100%")
+    top = 12,
+    right = 14,
+    width = 210,
+    style = "
+      z-index: 1000;
+      background: transparent;
+      padding: 0;
+      border: none;
+      box-shadow: none;",
+    textInput(
+      inputId = "buscar_geo_gm",
+      label = NULL,
+      value = "",
+      placeholder = "Buscar",
+      width = "100%"
     ),
+    uiOutput("sugerencias_geo_gm"),
+    tags$script(HTML("
+      $(document).on('keydown', '#buscar_geo_gm', function(e) {
+        if (e.key === 'Enter' || e.keyCode === 13) {
+          e.preventDefault();
+          Shiny.setInputValue('buscar_geo_gm_enter', Date.now(), {priority: 'event'});
+        }
+      });
+    "))
+  ),
 
   leafletOutput("mapa_muestral", width = "100%", height = "680px"),
 
@@ -1070,6 +1536,10 @@ tags$div(
   )
 )
 ```
+
+
+
+
 
 
 
@@ -1576,11 +2046,12 @@ uiOutput("ui_sintesis_resultados")
 #| context: server
 
 cuotas_activas_gm <- reactive({
+  sel <- input$cuotas %||% character(0)
   c(
-    nivel_socio = isTRUE(input$nivel_socio),
-    densidad    = isTRUE(input$densidad),
-    sexo        = isTRUE(input$sexo),
-    edad        = isTRUE(input$edad)
+    nivel_socio = "nivel_socio" %in% sel,
+    densidad    = "densidad" %in% sel,
+    sexo        = "sexo" %in% sel,
+    edad        = "edad" %in% sel
   )
 })
 

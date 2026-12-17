@@ -14,9 +14,27 @@ library(lubridate)
 library(readr)
 library(writexl)
 library(purrr)
+library(rmapshaper)
 ```
 
-## Descargar los catalogos territoriales desde GeoRef AR.
+
+**Definición de las unidades territoriales:**
+
+**Provincia (provincias_geo):** son las 23 provincias más CABA. Es el primer nivel jurisdiccional.
+
+**Departamento / Partido (departamentos_geo):** es la subdivisión de segundo nivel de cada provincia. En casi todo el país se llama departamento, y en la provincia de Buenos Aires se llama partido. Suele ser una base súper sólida para cruces estadísticos porque los códigos están bien consolidados.
+
+**Municipio / Gobierno local (municipios_geo / gobiernos_locales_geo):** responden a la organización de gobierno/gestión local. No siempre coinciden 1 a 1 con los departamentos o partidos (por ejemplo, un partido bonaerense o un departamento puede tener una lógica distinta o haber varias figuras de gobierno local).
+
+**Localidad censal (localidades_censales_geo):** es una unidad definida con criterio estadístico/censal (del INDEC). Agrupa manzanas/viviendas con continuidad urbana o criterio censal para poder asignar códigos únicos y medir población/hogares sin ambigüedades.
+
+**Localidad (localidades_geo):** es un catálogo más amplio de nombres/asentamientos o referencias locales. Puede incluir lugares más chicos, parajes, barrios o denominaciones habituales que no necesariamente equivalen a una "localidad censal" tal como figura en los cuadros de población.
+
+
+
+# DESCARGA los catalogos territoriales desde GeoRef AR.
+
+Se descarga el catalogo territorial de Georef para los diferentes niveles geograficos.
 
 ```{r}
 # # Descarga de catálogos territoriales desde la API v2.0 de Georef AR (en CSV).
@@ -58,19 +76,7 @@ library(purrr)
 # )
 ```
 
-**Definición de las unidades territoriales:**
-
-**Provincia (provincias_geo):** son las 23 provincias más CABA. Es el primer nivel jurisdiccional.
-
-**Departamento / Partido (departamentos_geo):** es la subdivisión de segundo nivel de cada provincia. En casi todo el país se llama departamento, y en la provincia de Buenos Aires se llama partido. Suele ser una base súper sólida para cruces estadísticos porque los códigos están bien consolidados.
-
-**Municipio / Gobierno local (municipios_geo / gobiernos_locales_geo):** responden a la organización de gobierno/gestión local. No siempre coinciden 1 a 1 con los departamentos o partidos (por ejemplo, un partido bonaerense o un departamento puede tener una lógica distinta o haber varias figuras de gobierno local).
-
-**Localidad censal (localidades_censales_geo):** es una unidad definida con criterio estadístico/censal (del INDEC). Agrupa manzanas/viviendas con continuidad urbana o criterio censal para poder asignar códigos únicos y medir población/hogares sin ambigüedades.
-
-**Localidad (localidades_geo):** es un catálogo más amplio de nombres/asentamientos o referencias locales. Puede incluir lugares más chicos, parajes, barrios o denominaciones habituales que no necesariamente equivalen a una "localidad censal" tal como figura en los cuadros de población.
-
-# Guardar bases territoriales
+### Guardar bases territoriales
 
 ```{r}
 # bases_geo <- list(
@@ -92,7 +98,7 @@ library(purrr)
 ```
 
 
-Importar bases geo desde la carpeta **Datos.**
+###Importar bases geo desde la carpeta **Datos.**
 
 ```{r}
 carpeta_datos <- "Datos"
@@ -127,7 +133,334 @@ municipios_alt           <- normalizar_ids_geo(municipios_alt)
 
 
 
-# Importar datos poblaciones y demográficos INDEC
+# DESCARGA DE BASES DE POLÍGONOS DE RADIOS CENSALES desde GeoRef AR.
+
+Se descargan desde GeoRef la base de datos geograficos con poligonos por radio censal de todo el país. 
+Para hacerlo mas liviano se achica el peso de los archivos, se descarga por tandas, y se gaurda en rds en carpeta Datos GeoRef.
+
+```{r}
+library(sf)
+library(dplyr)
+
+library(rmapshaper)
+
+# 1. Prueba con una sola provincia ("02" = CABA)
+url_caba <- "https://apis.datos.gob.ar/georef/api/v2.0/radios-censales?provincia=02&formato=geojson&max=5000"
+
+capa_caba <- st_read(url_caba, quiet = TRUE) |>
+  st_make_valid() |>
+  st_transform(4326) |>
+  ms_simplify(keep = 0.05, keep_shapes = TRUE) |>
+  mutate(
+    codigo     = as.character(id),
+    cod_dpto_5 = substr(codigo, 1, 5),
+    cod_prov   = substr(codigo, 1, 2)
+  ) |>
+  select(codigo, cod_dpto_5, cod_prov, geometry)
+
+names(capa_caba)
+nrow(capa_caba)
+```
+
+
+### Completado paginado de provincias con más de 5.000 radios censales (Buenos Aires, Córdoba y Santa Fe)
+
+```{r}
+# library(sf)
+# library(dplyr)
+# library(rmapshaper)
+# library(purrr)
+# 
+# carpeta_georef <- "Datos GeoRef"
+# ruta_rds <- file.path(carpeta_georef, "capa_radios_4326.rds")
+# 
+# # 1. Leer la capa existente si no está en memoria
+# if (!exists("capa_chk")) {
+#   capa_chk <- readRDS(ruta_rds)
+# }
+# 
+# # 2. Función de descarga paginada (para provincias con > 5000 radios)
+# descargar_radios_paginado_prov <- function(cod_p, paso = 5000, max_lotes = 10) {
+#   lotes <- list()
+# 
+#   for (i in 0:(max_lotes - 1)) {
+#     offset <- i * paso
+#     url_shp <- paste0(
+#       "https://apis.datos.gob.ar/georef/api/v2.0/radios-censales?provincia=",
+#       cod_p,
+#       "&formato=shp&max=", paso, "&inicio=", offset
+#     )
+# 
+#     zip_tmp   <- tempfile(fileext = ".zip")
+#     dir_unzip <- tempfile(pattern = paste0("radio_", cod_p, "_", offset, "_"))
+#     dir.create(dir_unzip, recursive = TRUE)
+# 
+#     ok <- tryCatch({
+#       download.file(url_shp, destfile = zip_tmp, mode = "wb", quiet = TRUE)
+#       unzip(zip_tmp, exdir = dir_unzip)
+#       TRUE
+#     }, error = function(e) FALSE)
+# 
+#     if (!ok) {
+#       unlink(zip_tmp, force = TRUE)
+#       unlink(dir_unzip, recursive = TRUE)
+#       break
+#     }
+# 
+#     shp_path <- list.files(dir_unzip, pattern = "\\.shp$", full.names = TRUE, recursive = TRUE)[1]
+#     if (is.na(shp_path)) {
+#       unlink(zip_tmp, force = TRUE)
+#       unlink(dir_unzip, recursive = TRUE)
+#       break
+#     }
+# 
+#     capa_lote <- st_read(shp_path, quiet = TRUE)
+#     unlink(zip_tmp, force = TRUE)
+#     unlink(dir_unzip, recursive = TRUE)
+# 
+#     n_fil <- nrow(capa_lote)
+#     if (is.null(n_fil) || n_fil == 0) break
+# 
+#     col_id <- intersect(c("codigo", "id"), names(capa_lote))[1]
+#     if (is.na(col_id)) break
+# 
+#     capa_limpia <- capa_lote |>
+#       st_make_valid() |>
+#       st_transform(4326) |>
+#       ms_simplify(keep = 0.05, keep_shapes = TRUE) |>
+#       st_make_valid() |>
+#       mutate(
+#         codigo     = as.character(.data[[col_id]]),
+#         cod_dpto_5 = substr(codigo, 1, 5),
+#         cod_prov   = substr(codigo, 1, 2)
+#       ) |>
+#       select(codigo, cod_dpto_5, cod_prov, geometry)
+# 
+#     lotes[[length(lotes) + 1]] <- capa_limpia
+#     message("Provincia ", cod_p, " | Lote inicio = ", offset, " | Filas = ", n_fil)
+# 
+#     # Si vino menos que el tamaño del lote, ya no hay más páginas
+#     if (n_fil < paso) break
+#   }
+# 
+#   if (length(lotes) == 0) return(NULL)
+#   bind_rows(lotes)
+# }
+# 
+# # 3. Completar las provincias cortadas ("06" Buenos Aires, "14" Córdoba, "82" Santa Fe)
+# prov_cortadas <- c("06", "14", "82")
+# extras_list <- lapply(prov_cortadas, descargar_radios_paginado_prov)
+# extras_list <- compact(extras_list)
+# 
+# # 4. Reemplazar esas provincias, deduplicar y guardar
+# sf_use_s2(FALSE)
+# 
+# capa_completa <- bind_rows(
+#   filter(capa_chk, !cod_prov %in% prov_cortadas),
+#   bind_rows(extras_list)
+# ) |>
+#   st_make_valid() |>
+#   distinct(codigo, .keep_all = TRUE)
+# 
+# sf_use_s2(TRUE)
+# 
+# # 5. Control final contra marco_censo_2022
+# if (exists("marco_censo_2022")) {
+#   n_marco <- n_distinct(marco_censo_2022$codigo)
+#   n_match <- sum(capa_completa$codigo %in% marco_censo_2022$codigo)
+#   message("Radios en marco: ", n_marco, " | Coinciden en capa geo completa: ", n_match)
+# }
+# 
+# saveRDS(capa_completa, ruta_rds)
+```
+
+
+### Completado de Provincia de Buenos Aires (`06`) por partido (departamento)
+
+Dado que la paginación por provincia en el endpoint de shapefiles de GeoRef devuelve `400 Bad Request` a partir de `inicio=10000`, se consultan los radios censales de la Provincia de Buenos Aires desagregando la petición por código de partido (`departamento=06XXX`). La unidad geográfica resultante sigue siendo exclusivamente el radio censal (`POLYGON` / `MULTIPOLYGON`).
+
+```{r}
+# library(sf)
+# library(dplyr)
+# library(rmapshaper)
+# library(purrr)
+# 
+# carpeta_georef <- "Datos GeoRef"
+# ruta_rds <- file.path(carpeta_georef, "capa_radios_4326.rds")
+# ruta_cache_pba <- file.path(carpeta_georef, "pba_dptos_parcial.rds")
+# 
+# capa_actual <- readRDS(ruta_rds)
+# 
+# dptos_pba <- marco_censo_2022 |>
+#   mutate(
+#     codigo     = as.character(codigo),
+#     cod_dpto_5 = substr(codigo, 1, 5),
+#     cod_prov   = substr(codigo, 1, 2)
+#   ) |>
+#   filter(cod_prov == "06") |>
+#   pull(cod_dpto_5) |>
+#   unique() |>
+#   sort()
+# 
+# # Recuperar partidos ya descargados si existe caché parcial
+# dptos_ya_ok <- list()
+# if (file.exists(ruta_cache_pba)) {
+#   dptos_ya_ok <- readRDS(ruta_cache_pba)
+# }
+# ya_hechos <- names(dptos_ya_ok)
+# pendientes <- setdiff(dptos_pba, ya_hechos)
+# 
+# message("Partidos totales PBA: ", length(dptos_pba),
+#         " | Ya descargados: ", length(ya_hechos),
+#         " | Pendientes: ", length(pendientes))
+# 
+# descargar_dpto_pausado <- function(cod_dpto, pausa = 2, reintentos = 3) {
+#   url_shp <- paste0(
+#     "https://apis.datos.gob.ar/georef/api/v2.0/radios-censales?departamento=",
+#     cod_dpto,
+#     "&formato=shp&max=5000"
+#   )
+# 
+#   for (intento in seq_len(reintentos)) {
+#     Sys.sleep(pausa)
+# 
+#     zip_tmp   <- tempfile(fileext = ".zip")
+#     dir_unzip <- tempfile(pattern = paste0("radio_dpto_", cod_dpto, "_"))
+#     dir.create(dir_unzip, recursive = TRUE)
+# 
+#     res <- tryCatch({
+#       download.file(url_shp, destfile = zip_tmp, mode = "wb", quiet = TRUE)
+#       unzip(zip_tmp, exdir = dir_unzip)
+# 
+#       shp_path <- list.files(dir_unzip, pattern = "\\.shp$", full.names = TRUE, recursive = TRUE)[1]
+#       if (is.na(shp_path)) stop("No se encontró .shp dentro del ZIP")
+# 
+#       capa_d <- st_read(shp_path, quiet = TRUE)
+#       if (nrow(capa_d) == 0) return(NULL)
+# 
+#       col_id <- intersect(c("codigo", "id"), names(capa_d))[1]
+#       if (is.na(col_id)) stop("No se encontró columna codigo/id")
+# 
+#       capa_d |>
+#         st_make_valid() |>
+#         st_transform(4326) |>
+#         ms_simplify(keep = 0.05, keep_shapes = TRUE) |>
+#         st_make_valid() |>
+#         mutate(
+#           codigo     = as.character(.data[[col_id]]),
+#           cod_dpto_5 = substr(codigo, 1, 5),
+#           cod_prov   = substr(codigo, 1, 2)
+#         ) |>
+#         select(codigo, cod_dpto_5, cod_prov, geometry)
+#     }, error = function(e) {
+#       e
+#     }, finally = {
+#       unlink(zip_tmp, force = TRUE)
+#       unlink(dir_unzip, recursive = TRUE)
+#     })
+# 
+#     if (inherits(res, "sf") || is.null(res)) {
+#       return(res)
+#     }
+# 
+#     # Si hubo error (por ej. 429), esperar un poco más antes de reintentar
+#     message("Reintento ", intento, "/", reintentos, " en dpto ", cod_dpto, ": ", res$message)
+#     Sys.sleep(pausa * intento * 2)
+#   }
+# 
+#   message("No se pudo descargar dpto ", cod_dpto, " tras ", reintentos, " intentos.")
+#   NULL
+# }
+# 
+# # Descargar pendientes e ir guardando caché cada 15 partidos
+# for (i in seq_along(pendientes)) {
+#   cod_d <- pendientes[i]
+#   dptos_ya_ok[[cod_d]] <- descargar_dpto_pausado(cod_d, pausa = 2, reintentos = 3)
+# 
+#   if (i %% 15 == 0 || i == length(pendientes)) {
+#     saveRDS(dptos_ya_ok, ruta_cache_pba)
+#     message("Progreso PBA: ", length(dptos_ya_ok), "/", length(dptos_pba), " guardados en caché.")
+#   }
+# }
+# 
+# # Consolidar PBA y reemplazar en capa_radios_4326
+# sf_use_s2(FALSE)
+# 
+# capa_radios_4326 <- bind_rows(
+#   filter(capa_actual, cod_prov != "06"),
+#   bind_rows(compact(dptos_ya_ok))
+# ) |>
+#   st_make_valid() |>
+#   distinct(codigo, .keep_all = TRUE)
+# 
+# sf_use_s2(TRUE)
+# 
+# print(table(nchar(capa_radios_4326$codigo), useNA = "ifany"))
+# 
+# n_marco <- n_distinct(marco_censo_2022$codigo)
+# n_match <- sum(capa_radios_4326$codigo %in% marco_censo_2022$codigo)
+# message(
+#   "Radios en marco: ", n_marco,
+#   " | Total en capa geo: ", nrow(capa_radios_4326),
+#   " | Coinciden con marco: ", n_match
+# )
+# 
+# saveRDS(capa_radios_4326, ruta_rds)
+```
+
+
+# CREAR BASE DE POLÍGONOS DE provincias desde BASE capa_radios_4326.
+
+
+```{r}
+library(sf)
+library(dplyr)
+
+ruta_prov_rds <- file.path("Bases", "provincias_georef_4326.rds")
+
+# Función pura en sf para quitar todos los anillos interiores (agujeros/slivers)
+quitar_agujeros_sf <- function(x) {
+  geom <- sf::st_geometry(x)
+  geom_limpia <- lapply(geom, function(g) {
+    if (inherits(g, "POLYGON")) {
+      sf::st_polygon(list(g[[1]]))
+    } else if (inherits(g, "MULTIPOLYGON")) {
+      sf::st_multipolygon(lapply(g, function(p) list(p[[1]])))
+    } else {
+      g
+    }
+  })
+  sf::st_set_geometry(x, sf::st_sfc(geom_limpia, crs = sf::st_crs(x)))
+}
+
+sf::sf_use_s2(FALSE)
+provincias_limpias <- capa_radios_4326 |>
+  dplyr::filter(!sf::st_is_empty(geometry)) |>
+  sf::st_make_valid() |>
+  dplyr::group_by(.data$cod_prov) |>
+  dplyr::summarise(
+    geometry = sf::st_union(.data$geometry),
+    .groups = "drop"
+  ) |>
+  sf::st_make_valid() |>
+  suppressWarnings(sf::st_cast("MULTIPOLYGON")) |>
+  quitar_agujeros_sf() |>
+  sf::st_make_valid()
+sf::sf_use_s2(TRUE)
+
+saveRDS(provincias_limpias, ruta_prov_rds)
+```
+
+
+
+
+
+
+
+
+
+
+# DESCARGAR datos poblaciones y demográficos desde INDEC
 
 Se descargan las bases de datos desde <https://datos.gob.ar/gl_ES/dataset/censo-nacional-de-poblacion-hogares-y-viviendas-20221>
 
@@ -190,7 +523,7 @@ dic <- read_csv(
   show_col_types = FALSE)
 ```
 
-## Selección de variables del Censo Nacional 2022
+### Selección de variables del Censo Nacional 2022
 
 Para construir el marco muestral de **GeoMuestral** a nivel de radio censal (`codigo` de 9 dígitos, con estructura jerárquica `PPDDDFFRR`), se seleccionaron las siguientes variables a partir de los microdatos en formato largo y del diccionario oficial del INDEC (`diccionario-variables.csv`).
 
@@ -244,17 +577,17 @@ Se incorporan para el conteo de hogares por radio censal y la caracterización s
 
 ------------------------------------------------------------------------
 
-### Regla metodológica de agregación
+**Regla metodológica de agregación**
 
 Dado que los archivos censales se estructuran en formato largo (`codigo` $\times$ `cod_variable` $\times$ `categoria` $\times$ `cantidad`), **cada indicador se calcula filtrando previamente su `cod_variable` específica**. Nunca se suman conteos entre distintas variables dentro de un mismo radio censal, garantizando la unicidad del denominador en cada unidad territorial.
 
 
 
 
-# Consolidación de bases
+### Consolidación de bases
 
 
-## Consolidación territorial por radio censal y creación de tres bases nacionales (`persona`, `vivienda` y `hogar`)
+**Consolidación territorial por radio censal y creación de tres bases nacionales (`persona`, `vivienda` y `hogar`)**
 
 En este bloque se leen los archivos CSV filtrados del Censo 2022 desde la carpeta `Datos/`, se resumen por radio censal (`codigo` de 9 dígitos) y se unifican todas las jurisdicciones en tres bases nacionales livianas en formato `.rds` (`base_persona_2022.rds`, `base_vivienda_2022.rds` y `base_hogar_2022.rds`).
 
@@ -375,9 +708,7 @@ saveRDS(base_hogar_2022, file.path(carpeta_datos, "base_hogar_2022.rds"))
 
 
 
-
-
-## Unificación de las bases censales por radio (`persona`, `vivienda` y `hogar`) en `marco_censo_2022`
+**Unificación de las bases censales por radio (`persona`, `vivienda` y `hogar`) en `marco_censo_2022`**
 
 Se unifican las tres bases nacionales resumidas (`base_vivienda_2022`, `base_persona_2022` y `base_hogar_2022`) utilizando el código de radio censal de 9 dígitos (`codigo`) como clave única.
 
@@ -416,6 +747,7 @@ marco_censo_2022 <- base_vivienda_2022 |>
 saveRDS(marco_censo_2022, file.path(carpeta_datos, "marco_censo_2022.rds"))
 ```
 
+
 ### Diccionario de variables de la base consolidada INDEC (`marco_censo_2022`)**
 
 La tabla `marco_censo_2022` contiene **65.528 registros** (uno por cada radio censal del país) y **14 variables** resultantes de integrar las entidades Vivienda, Persona y Hogar del Censo Nacional 2022:
@@ -442,7 +774,7 @@ La tabla `marco_censo_2022` contiene **65.528 registros** (uno por cada radio ce
 
 
 
-## Incorporación de atributos territoriales de departamentos/partidos (`base_consolidada_geom`)
+### Incorporación de atributos territoriales de departamentos/partidos (`base_consolidada_geom`)
 
 En este paso se cruza `marco_censo_2022` con `departamentos_geo` (Georef AR) utilizando la clave de 5 dígitos `cod_dpto_5` (`PPDDD`) contra `id`. 
 
@@ -477,7 +809,7 @@ saveRDS(marco_censo_2022, file.path(carpeta_datos, "marco_censo_2022.rds"))
 
 
 
-# Procesamiento de base `marco_censo_2022`
+### Procesamiento de base `marco_censo_2022`
 
 Ordenar variables en la base.
 
@@ -498,33 +830,112 @@ saveRDS(marco_censo_2022, file.path(carpeta_datos, "marco_censo_2022.rds"))
 Reetiqeutar variables de edad en rangos
 
 ```{r}
-library(dplyr)
-library(stringr)
-
-# 1. Tomar etiquetas reales desde df_ej y construir nombres limpios
-mapa_edades <- df_ej |>
-  filter(cod_variable == "PERSONA_EDADQUI") |>
-  distinct(cod_categoria, categoria) |>
-  mutate(
-    col_vieja = paste0("edad_q_", str_pad(cod_categoria, width = 2, pad = "0")),
-    col_nueva = paste0(
-      "edad_",
-      categoria |>
-        str_to_lower() |>
-        str_squish() |>
-        str_replace_all("[^a-z0-9]+", "_") |>
-        str_remove("^_|_$")
-    )
-  ) |>
-  filter(col_vieja %in% names(marco_censo_2022))
-
-# 2. Aplicar el cambio de nombre en marco_censo_2022
-renombre_vec <- setNames(mapa_edades$col_vieja, mapa_edades$col_nueva)
-
-marco_censo_2022 <- marco_censo_2022 |>
-  rename(any_of(renombre_vec))
-
-# 3. Verificar cómo quedaron las columnas de edad
-grep("^edad_", names(marco_censo_2022), value = TRUE)
+# library(sf)
+# library(dplyr)
+# library(rmapshaper)
+# library(purrr)
+# 
+# carpeta_datos  <- if (exists("carpeta_datos")) carpeta_datos else "Datos"
+# carpeta_georef <- "Datos GeoRef"
+# 
+# dir.create(carpeta_georef, showWarnings = FALSE, recursive = TRUE)
+# 
+# if (!exists("provincias_geo")) {
+#   provincias_geo <- readxl::read_excel(file.path(carpeta_datos, "provincias_geo.xlsx")) |>
+#     mutate(id = as.character(id))
+# }
+# 
+# cods_prov <- unique(as.character(provincias_geo$id))
+# 
+# descargar_radios_shp_prov <- function(cod_p) {
+#   url_shp <- paste0(
+#     "https://apis.datos.gob.ar/georef/api/v2.0/radios-censales?provincia=",
+#     cod_p,
+#     "&formato=shp&max=5000"
+#   )
+# 
+#   zip_tmp   <- tempfile(fileext = ".zip")
+#   dir_unzip <- tempfile(pattern = paste0("radio_", cod_p, "_"))
+#   dir.create(dir_unzip, recursive = TRUE)
+# 
+#   on.exit({
+#     unlink(zip_tmp, force = TRUE)
+#     unlink(dir_unzip, recursive = TRUE)
+#   }, add = TRUE)
+# 
+#   tryCatch({
+#     download.file(url_shp, destfile = zip_tmp, mode = "wb", quiet = TRUE)
+#     unzip(zip_tmp, exdir = dir_unzip)
+# 
+#     shp_path <- list.files(dir_unzip, pattern = "\\.shp$", full.names = TRUE, recursive = TRUE)[1]
+#     if (is.na(shp_path)) return(NULL)
+# 
+#     capa_p <- st_read(shp_path, quiet = TRUE)
+# 
+#     col_id <- intersect(c("codigo", "id"), names(capa_p))[1]
+#     if (is.na(col_id)) return(NULL)
+# 
+#     capa_p |>
+#       st_make_valid() |>
+#       st_transform(4326) |>
+#       ms_simplify(keep = 0.05, keep_shapes = TRUE) |>
+#       st_make_valid() |>
+#       mutate(
+#         codigo     = as.character(.data[[col_id]]),
+#         cod_dpto_5 = substr(codigo, 1, 5),
+#         cod_prov   = substr(codigo, 1, 2)
+#       ) |>
+#       select(codigo, cod_dpto_5, cod_prov, geometry)
+#   }, error = function(e) {
+#     message("Error en provincia ", cod_p, ": ", e$message)
+#     NULL
+#   })
+# }
+# 
+# # Si ya tenés 'lista_capas' descargada en memoria, podés reutilizarla sin volver a bajar todo
+# if (!exists("lista_capas") || length(lista_capas) == 0) {
+#   lista_capas <- map(cods_prov, descargar_radios_shp_prov)
+#   lista_capas <- compact(lista_capas)
+# }
+# 
+# sf_use_s2(FALSE)
+# 
+# capa_radios_4326 <- bind_rows(lista_capas) |>
+#   st_make_valid() |>
+#   distinct(codigo, .keep_all = TRUE)
+# 
+# sf_use_s2(TRUE)
+# 
+# if (exists("marco_censo_2022")) {
+#   n_marco <- n_distinct(marco_censo_2022$codigo)
+#   n_match <- sum(capa_radios_4326$codigo %in% marco_censo_2022$codigo)
+#   message("Radios en marco: ", n_marco, " | Coinciden en capa geo: ", n_match)
+# }
+# 
+# saveRDS(capa_radios_4326, file.path(carpeta_georef, "capa_radios_4326.rds"))
 ```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
